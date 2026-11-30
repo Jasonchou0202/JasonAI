@@ -24,3 +24,20 @@
 .mx-name { font-size: 23rpx; font-weight: 600; }
 .mx-count { font-size: 44rpx; font-weight: 700; margin-top: 8rpx; font-variant-numeric: tabular-nums; }
 .mx-todo { color: #6B5A50; font-size: 26rpx; margin-top: 40rpx; }
+/* 本月利润总额 + 本阶段工资卡（五张同尺寸，主色：深红 / 绿 / 蓝 / 紫 / 黑） */
+.wage-hero { text-align: center; padding: 12rpx 0 8rpx; }
+.wage-hero-label { font-size: 28rpx; font-weight: 650; color: #4F4038; }
+.wage-hero-v { margin-top: 6rpx; font-size: 96rpx; font-weight: 780; letter-spacing: -2rpx; color: #2B211C; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.wage-chip { display: inline-block; margin-top: 14rpx; padding: 6rpx 22rpx; border-radius: 999rpx; background: #F4E6D4; color: #9C4526; font-size: 24rpx; font-weight: 650; }
+.wage-hl { display: flex; gap: 18rpx; margin-top: 22rpx; }
+.wage-hl-item { flex: 1; background: #fff; border-radius: 28rpx; padding: 18rpx 12rpx; box-shadow: 0 2rpx 4rpx rgba(90,53,32,.04), 0 12rpx 40rpx rgba(90,53,32,.06); }
+.wage-hl-v { margin-top: 4rpx; font-size: 46rpx; font-weight: 780; color: #9E2A1E; font-variant-numeric: tabular-nums; }
+.wage-card { height: 340rpx; box-sizing: border-box; display: flex; flex-direction: column; }
+.wage-card > view { flex-shrink: 0; }
+.wage-title { font-size: 28rpx; font-weight: 750; }
+.wage-desc { margin: 4rpx 0 10rpx; font-size: 22rpx; color: #6B5A50; }
+.wage-row { display: flex; justify-content: space-between; align-items: center; padding: 14rpx 0; border-top: 1rpx solid #F6E9DA; }
+.wage-name { font-size: 26rpx; color: #4F4038; }
+.wage-dot { display: inline-block; width: 14rpx; height: 14rpx; border-radius: 50%; margin-right: 12rpx; }
+.wage-v { font-size: 42rpx; font-weight: 780; line-height: 1.15; text-align: right; font-variant-numeric: tabular-nums; letter-spacing: -1rpx; }
+.wage-tag { font-size: 20rpx; font-weight: 700; letter-spacing: 0; line-height: 1.2; }

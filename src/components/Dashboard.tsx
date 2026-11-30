@@ -27,7 +27,7 @@ import { lastMonthSamePeriod, samePeriodGrowth } from "./growth";
 import heroArt800 from "../assets/hero-octopus-800.webp";
 import heroArt1200 from "../assets/hero-octopus-1200.webp";
 import "../dashboard.css";
-import { DecadeShares } from "./DecadeShares";
+import { WageCards, WageHighlights, decadeRange, useWageBoard, yen } from "./WageCards";
 export function Dashboard({
   api,
   version,
@@ -59,6 +59,8 @@ export function Dashboard({
     lastMonthSamePeriod(today()),
     version,
   );
+  // 工资卡：报销开时读 expenses.shares 里的 wages；旧云函数没有时照旧显示「本月利润」
+  const wages = useWageBoard(api, version, expensesEnabled);
   const [period, setPeriod] = useState<Period>("day");
   const [hover, setHover] = useState<Bucket | null>(null);
   // 触屏：第一次点柱形先看金额，再点一次（或点“查看这段明细”）才进入明细
@@ -106,17 +108,41 @@ export function Dashboard({
               · {year} 年 {Number(monthNo)} 月
             </span>
           </h1>
-          <button
-            className="dash-hero-number"
-            onClick={() => go("month")}
-            aria-label={`本月利润 ${money(data.month.profit)} 元，查看本月明细`}
-          >
-            <span className="dash-hero-label">本月利润</span>
-            <span className="dash-hero-value">
-              <span className="dash-hero-currency">¥</span>
-              <Money value={data.month.profit} />
-            </span>
-          </button>
+          {wages ? (
+            <button
+              className="dash-hero-number"
+              onClick={() => onOpenExpenses?.()}
+              aria-label={`本月利润总额 ${money(wages.monthProfit)} 元，查看报销记账`}
+            >
+              <span className="dash-hero-label">本月利润总额</span>
+              <span className="dash-hero-value">
+                <span className="dash-hero-currency">¥</span>
+                <Money value={wages.monthProfit} />
+              </span>
+            </button>
+          ) : (
+            <button
+              className="dash-hero-number"
+              onClick={() => go("month")}
+              aria-label={`本月利润 ${money(data.month.profit)} 元，查看本月明细`}
+            >
+              <span className="dash-hero-label">本月利润</span>
+              <span className="dash-hero-value">
+                <span className="dash-hero-currency">¥</span>
+                <Money value={data.month.profit} />
+              </span>
+            </button>
+          )}
+          {wages && (
+            <p className="dash-hero-meta dash-hero-chips">
+              <span className="dash-hero-chip">
+                本阶段 {decadeRange(wages)} 利润 {yen(wages.decadeProfit)}
+              </span>
+              <span>扣进货和已审批报销 · 本月 {data.month.count} 笔成交</span>
+            </p>
+          )}
+          {wages && <WageHighlights board={wages} />}
+{!wages && (
           <p className="dash-hero-meta">
             {growth !== null && (
               <span className={`dash-growth ${growth >= 0 ? "up" : "down"}`}>
@@ -131,6 +157,7 @@ export function Dashboard({
             )}
             <span>本月 {data.month.count} 笔成交</span>
           </p>
+          )}
           <div className="dash-hero-actions">
             <button className="dash-cta" onClick={onNew}>
               <Plus size={17} aria-hidden="true" />
@@ -147,9 +174,7 @@ export function Dashboard({
           </div>
         </div>
       </section>
-      {expensesEnabled && onOpenExpenses && (
-        <DecadeShares api={api} version={version} onOpen={onOpenExpenses} />
-      )}
+      {wages && <WageCards board={wages} onOpen={onOpenExpenses} />}
       <section className="dash-stats" aria-label="本月账本">
         <div>
           <span>本月销售额</span>

@@ -1,7 +1,6 @@
-// 报销记账：十天合账、已出账合计（管理员）、利润对照（Canvas）、本月报销明细、凭证查看、续费提醒
+// 报销记账：十天合账、本月报销明细（管理员可点选 未报销 / 已报销）、凭证查看、续费提醒
 const ui = require("../lib/ui");
 const b2 = require("../lib/b2");
-const { canvas, drawCompare } = require("../lib/canvas");
 Page({
   data: { loading: true, error: "", month: "", v: null, admin: false, busy: false },
   onLoad(q) {
@@ -21,14 +20,29 @@ Page({
       .then((me) =>
         ui.call("expenses.settlement", { month: this.data.month }).then((data) => {
           this.raw = data;
-          this.setData({ loading: false, error: "", admin: me.admin, v: b2.expensesView(data, me.admin, this.data.month) }, () => this.draw());
+          this.setData({ loading: false, error: "", admin: me.admin, v: b2.expensesView(data, me.admin, this.data.month) });
         }),
       )
       .catch((e) => this.setData({ loading: false, error: e.message }));
   },
-  draw() {
-    if (!this.data.v) return;
-    canvas(this, "#compare").then((c) => drawCompare(c, this.data.v.compare));
+  /** 报销状态：审批通过后在 未报销（红）/ 已报销（绿）间切换，选完马上保存 */
+  pickStatus(e) {
+    const row = this.data.v && this.data.v.details.find((d) => d.id === e.currentTarget.dataset.id);
+    if (!row || !row.statusEditable || this.data.busy) return;
+    const choices = b2.REIMBURSE_CHOICES;
+    wx.showActionSheet({
+      itemList: choices.map((c) => c.label),
+      itemColor: "#2B211C",
+      success: (r) => {
+        const next = choices[r.tapIndex];
+        if (!next || next.status === row.status) return;
+        ui.run(
+          this,
+          () => ui.call("expenses.update", { id: row.id, requestId: b2.requestId(), revision: row.revision, expense: { status: next.status } }),
+          next.status === "reimbursed" ? "已标为已报销" : "已标为未报销",
+        ).then((ok) => ok && this.load());
+      },
+    });
   },
   prev() {
     this.setData({ month: b2.shiftMonth(this.data.month, -1), loading: true }, () => this.load());

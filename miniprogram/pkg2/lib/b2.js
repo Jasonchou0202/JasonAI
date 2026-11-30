@@ -63,6 +63,7 @@ __export(index_exports, {
   RECEIPT_KINDS: () => RECEIPT_KINDS,
   RECEIPT_KIND_LABEL: () => RECEIPT_KIND_LABEL,
   RECEIPT_MAX_FILES: () => RECEIPT_MAX_FILES,
+  REIMBURSE_CHOICES: () => REIMBURSE_CHOICES,
   RELAY_MAX_BYTES: () => RELAY_MAX_BYTES,
   WEB_URL: () => WEB_URL,
   addDays: () => addDays,
@@ -106,6 +107,7 @@ __export(index_exports, {
   receiptEntry: () => receiptEntry,
   receiptMime: () => receiptMime,
   receiptSummary: () => receiptSummary,
+  reimburseLabel: () => reimburseLabel,
   renewLabel: () => renewLabel,
   renewName: () => renewName,
   renewRemindDate: () => renewRemindDate,
@@ -120,6 +122,8 @@ __export(index_exports, {
   trashExpense: () => trashExpense,
   trashSale: () => trashSale,
   trashTask: () => trashTask,
+  wageBoardView: () => wageBoardView,
+  wageDueText: () => wageDueText,
   yuan: () => yuan
 });
 module.exports = __toCommonJS(index_exports);
@@ -758,14 +762,7 @@ function decadeView(row) {
     ownerAmount: n(row.owner.amount),
     partnerLine: `${row.partner.name} ${shareLabel(row.partner.share)}`,
     partnerAmount: n(row.partner.amount),
-    ownerAdvanceLine: `${row.owner.name}垫付`,
-    ownerAdvance: row.sharesOpen ? n(row.owner.advance) : upcoming ? n(0) : "不用退",
-    partnerAdvanceLine: row.sharesOpen ? `${row.partner.name}垫付` : `${row.partner.name}垫付的报销`,
-    partnerAdvance: n(row.partner.advance),
-    receiveLine: row.sharesOpen || !upcoming ? `${row.partner.name}应收回 ${n(row.partnerReceive)}` : "",
-    hint: upcoming ? "本段未出账，不做结算" : `${row.partner.name}应收回 ${yuan(row.partnerReceive)}`,
-    hintSmall: !upcoming && !row.sharesOpen ? PROFIT_SHARE_BEFORE_REFUND_HINT : "",
-    hintStrong: !upcoming
+    upcomingNote: upcoming ? "本段未出账" : ""
   };
 }
 function compareBars(rows) {
@@ -773,44 +770,27 @@ function compareBars(rows) {
   const h = (v) => Math.round(Math.max(Math.max(0, v) / peak * 100, v > 0 ? 4 : 0) * 10) / 10;
   return rows.map((r) => ({ month: r.month, label: `${Number(r.month.slice(5, 7))}月`, sales: h(r.salesProfit), actual: h(r.profit), salesText: money(r.salesProfit), actualText: money(r.profit) }));
 }
+function reimburseLabel(status) {
+  if (status === "pending_reimburse") return "未报销";
+  if (status === "reimbursed") return "已报销";
+  return EXPENSE_STATUS_LABEL[status];
+}
+var REIMBURSE_CHOICES = [
+  { status: "pending_reimburse", label: "未报销" },
+  { status: "reimbursed", label: "已报销" }
+];
 function expensesView(data, admin, month) {
-  var _a, _b;
-  const m = Number(month.slice(5, 7));
   const booked = data.details.filter((d) => d.status === "pending_reimburse" || d.status === "reimbursed");
   const pending = data.details.filter((d) => d.status === "pending_confirm");
-  const postedFrom = (_a = data.decades.find((d) => d.phase !== "upcoming")) == null ? void 0 : _a.decade.from;
-  const postedTo = (_b = [...data.decades].reverse().find((d) => d.phase !== "upcoming")) == null ? void 0 : _b.decade.to;
-  const anyUpcoming = data.decades.some((d) => d.phase === "upcoming");
-  const p = data.posted;
-  const cur = data.compare.find((c) => c.month === month);
   return {
     title: monthLabel(month),
     lead: `十天合账。${SPLIT_FROM}起按${data.people.owner.name} 60%、${data.people.partner.name} 40% 分；之前${data.people.partner.name}为 0。`,
     decades: data.decades.map((d) => decadeView(d)),
-    posted: {
-      range: postedFrom && postedTo ? `${slashDate(postedFrom)}–${slashDate(postedTo)}` : "",
-      metrics: [
-        { k: "销售收入", v: yuan(p.revenue) },
-        { k: "进货成本", v: yuan(p.cost) },
-        { k: "报销成本", v: yuan(p.expense) },
-        { k: "总成本", v: yuan(p.totalCost) },
-        { k: "实际利润", v: yuan(p.profit) }
-      ],
-      splitTitle: p.partner.share === 0 ? `分账 · ${SPLIT_FROM}前不分成` : p.partner.share > 0 ? "六四分账" : "分账",
-      ownerSplit: `${data.people.owner.name} ${shareLabel(p.owner.share)}　${yuan(p.owner.amount)}`,
-      partnerSplit: `${data.people.partner.name} ${shareLabel(p.partner.share)}　${yuan(p.partner.amount)}`,
-      receive: `${data.people.partner.name}应收回 ${yuan(p.partnerReceive)}`,
-      receiveNote: (p.partner.share === 0 ? `垫付的报销 ${yuan(p.partner.advance)} + 分成 ¥0 · ${PROFIT_SHARE_BEFORE_REFUND_HINT}` : `垫付 ${yuan(p.partner.advance)} + 四成利润 ${yuan(p.partner.amount)}${p.partner.share < 0 ? `（${SPLIT_FROM}起；此前只退垫付的报销）` : ""}`) + (anyUpcoming ? " · 未出账段未计入" : ""),
-      profit: yuan(p.profit)
-    },
-    compare: compareBars(data.compare),
-    compareLead: `近 ${data.compare.length} 个月对照。${month === data.today.slice(0, 7) && data.compare.some((c) => c.partial) ? `${m} 月只记已出账或进行中的段。` : ""}`,
-    compareNote: `${m} 月${(cur == null ? void 0 : cur.partial) ? "按已记账的段合计" : "整月合计"}（只算销售 ${yuan(p.salesProfit)}，扣成本后 ${yuan(p.profit)}）${anyUpcoming ? "；未出账段未计入。" : "。"}`,
-    detailLead: `已入账 ${booked.length} 笔，合计 ${yuan(booked.reduce((n, r) => n + r.amount, 0))}。${pending.length ? `待确认 ${pending.length} 笔尚未入账，不计入合账。` : ""}`,
+    detailLead: `已审批 ${booked.length} 笔，合计 ${yuan(booked.reduce((n, r) => n + r.amount, 0))}（计入应得工资）。${pending.length ? `待确认 ${pending.length} 笔尚未审批，不计入合账和工资。` : ""}${admin && booked.length ? "点报销状态可改：未报销 / 已报销。" : ""}`,
     pendingCount: admin ? pending.length : 0,
     renewOn: !!data.renewEnabled,
     details: data.details.map((r) => {
-      var _a2;
+      var _a;
       return {
         id: r.id,
         revision: r.revision,
@@ -820,9 +800,11 @@ function expensesView(data, admin, month) {
         payer: r.payerName,
         amount: yuan(r.amount),
         receipt: receiptSummary(r),
-        receiptCount: ((_a2 = r.receipts) == null ? void 0 : _a2.length) || 0,
+        receiptCount: ((_a = r.receipts) == null ? void 0 : _a.length) || 0,
         status: r.status,
-        statusText: EXPENSE_STATUS_LABEL[r.status],
+        statusText: reimburseLabel(r.status),
+        /** 审批通过的才能在 未报销 / 已报销 间切换（管理员） */
+        statusEditable: admin && (r.status === "pending_reimburse" || r.status === "reimbursed"),
         note: r.note || "",
         renewText: r.renew ? `已设提醒 · ${Number(r.renew.date.slice(5, 7))}月${Number(r.renew.date.slice(8, 10))}日` : "",
         renewable: !r.renew && r.status !== "rejected",
@@ -1098,6 +1080,41 @@ function decadeSharesView(items) {
       wait: row.sharesOpen ? "" : `${formatCnDate(PROFIT_SHARE_START_DATE)}前不分成`
     };
   });
+}
+var WAGE_COLORS = { wage: "#9E2A1E", balance: "#2E7D4F", due: "#2B5FA8", month: "#6B3FA0", year: "#1F1A17" };
+var signedYuan = (cents) => `${cents < 0 ? "−" : ""}${yuan(Math.abs(cents))}`;
+function wageDueText(cents) {
+  if (cents > 0) return { v: signedYuan(cents), tag: "需补发" };
+  if (cents < 0) return { v: signedYuan(cents), tag: "需退回" };
+  return { v: "¥0", tag: "已结清" };
+}
+function wageBoardView(b) {
+  if (!b) return null;
+  const { from, to } = b.decade;
+  const range = `${Number(from.slice(5, 7))}/${Number(from.slice(8))}–${Number(to.slice(8))}`;
+  const people = [b.owner, b.partner];
+  const card = (key, title, desc, pick) => ({
+    key,
+    title,
+    desc,
+    color: WAGE_COLORS[key],
+    rows: people.map((p) => __spreadProps(__spreadValues({ uid: p.uid, name: p.name }, pick(p)), { tag: pick(p).tag || "" }))
+  });
+  return {
+    monthTitle: `${b.decade.month.slice(0, 4)} 年 ${Number(b.decade.month.slice(5))} 月`,
+    monthProfit: signedYuan(b.monthProfit),
+    decadeChip: `本阶段 ${range} 利润 ${signedYuan(b.decadeProfit)}`,
+    highlights: people.map((p) => ({ uid: p.uid, label: `${p.name} · 本阶段应得工资`, v: signedYuan(p.wage) })),
+    title: `本阶段工资结算 · ${b.decade.label}`,
+    sub: `${b.owner.name} ${Math.round(b.owner.share * 100)}% · ${b.partner.name} ${Math.round(b.partner.share * 100)}% · 报销只算管理员审批通过的`,
+    cards: [
+      card("wage", "当前十天应得工资", `${range} · 利润四六分成 + 本人已审批报销`, (p) => ({ v: signedYuan(p.wage) })),
+      card("balance", "每人结余", `${range} · 本人收款 − 本人进货成本`, (p) => ({ v: signedYuan(p.balance) })),
+      card("due", "本阶段需补发款", "应得工资 − 结余；负数＝需退回", (p) => wageDueText(p.due)),
+      card("month", "本月累计所得工资", `${Number(b.decade.month.slice(5))} 月各十天应得工资之和`, (p) => ({ v: signedYuan(p.month) })),
+      card("year", "本年度累计所得工资", `${b.yearFrom.slice(0, 4)} 年 ${Number(b.yearFrom.slice(5))} 月起各十天应得工资之和`, (p) => ({ v: signedYuan(p.year) }))
+    ]
+  };
 }
 var DECADE_SHARES_DESC = `当前段与后两段。${formatCnDate(PROFIT_SHARE_START_DATE)}起六四分，之前周诗懿为 0；${formatCnDate(EXPENSE_START_DATE)}起垫付的报销照退。`;
 function parseInvoiceAmount(text) {

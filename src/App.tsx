@@ -967,6 +967,7 @@ export default function App() {
                   onMonth={(month) => go("expenses", "month=" + month)}
                   onNew={() => go("expense-entry")}
                   onPending={() => go("expense-pending")}
+                  onChanged={(text) => changed(text)}
                 />
               )}
               {page === "expense-entry" && meLoad === "pending" && <Loading />}

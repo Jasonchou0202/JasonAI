@@ -1,0 +1,171 @@
+/* 看板工资卡（2026-11-30）：五张同尺寸白卡，奶油底 + 珊瑚橙体系；每卡一个主色 */
+:root {
+  --wage-red: #9e2a1e;
+  --wage-green: #2e7d4f;
+  --wage-blue: #2b5fa8;
+  --wage-purple: #6b3fa0;
+  --wage-black: #1f1a17;
+}
+.dash-hero-chips {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.dash-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--cream, #f4e6d4);
+  color: var(--coral-ink, #9c4526);
+  font-weight: 650;
+}
+.wage-hl {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 18px auto 0;
+  position: relative;
+}
+.wage-hl > div {
+  background: var(--surface, #fff);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+  padding: 12px 22px;
+  min-width: 210px;
+  text-align: center;
+}
+.wage-hl span {
+  display: block;
+  font-size: var(--fs-1, 12px);
+  color: var(--text-3);
+}
+.wage-hl b {
+  display: block;
+  margin-top: 2px;
+  font-size: 30px;
+  font-weight: 780;
+  letter-spacing: -0.03em;
+  color: var(--wage-red);
+  font-variant-numeric: tabular-nums;
+}
+.wage-board { margin: 8px 0 12px; }
+.wage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.wage-head h2 { margin: 0; font-size: var(--fs-4); letter-spacing: -0.03em; }
+.wage-head p { margin: 0; font-size: var(--fs-1, 12px); color: var(--text-3); }
+.wage-link {
+  border: 0;
+  background: none;
+  margin-left: 10px;
+  padding: 0;
+  color: var(--coral-ink);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.wage-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+.wage-card {
+  background: var(--surface, #fff);
+  border-radius: 20px;
+  box-shadow: var(--shadow-card);
+  padding: 18px 18px 14px;
+  height: 214px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wage-card h3 { margin: 0; font-size: 14px; font-weight: 750; color: var(--c); }
+.wage-card > p { margin: 4px 0 0; font-size: 11.5px; line-height: 1.4; color: var(--text-3); min-height: 32px; }
+.wage-rows { margin-top: auto; }
+.wage-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line-soft, #f6e9da);
+}
+.wage-row span { font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.wage-row i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--c);
+  vertical-align: 1px;
+}
+.wage-row b {
+  font-size: 22px;
+  font-weight: 780;
+  letter-spacing: -0.04em;
+  color: var(--c);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.wage-row em {
+  display: block;
+  margin-top: -2px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+@media (max-width: 1280px) and (min-width: 1025px) {
+  .wage-row b { font-size: 19px; }
+}
+@media (max-width: 1024px) {
+  .wage-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 680px) {
+  .wage-hl { gap: 10px; margin-top: 12px; }
+  .wage-hl > div { min-width: 0; flex: 1; padding: 10px 8px; }
+  .wage-hl b { font-size: 24px; }
+  .wage-grid { grid-template-columns: 1fr; gap: 10px; }
+  .wage-card { height: 164px; padding: 14px 16px 10px; }
+  .wage-card > p { min-height: 0; }
+  .wage-row b { font-size: 22px; }
+  .wage-head { flex-direction: column; }
+}
+
+/* 报销状态下拉：未报销红、已报销绿 */
+.exp-reimb {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+select.exp-reimb {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 24px;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 13px) 12px, calc(100% - 9px) 12px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+select.exp-reimb:disabled { opacity: 0.6; cursor: progress; }
+.exp-reimb.pending_reimburse { color: #c0392b; background-color: #fdecea; border-color: #f5c2bc; }
+.exp-reimb.reimbursed { color: #2e7d4f; background-color: #e8f4ec; border-color: #bfddc9; }
+.exp-reimb option { color: var(--text-1); background: #fff; }
+/* 报销记账删掉利润对照后，明细独占一行 */
+.exp-lower.exp-lower-single { grid-template-columns: minmax(0, 1fr); }
