@@ -5,17 +5,31 @@
   <view class="loading" wx:if="{{loading}}">正在计算…</view>
   <view class="error" wx:if="{{error}}">{{error}}</view>
   <block wx:if="{{!loading && !error}}">
-    <view class="sec" wx:if="{{shares.length}}">
-      <view class="row"><view class="h2">近十天利润</view><text class="small coral-t" bindtap="openExpenses">查看报销记账 ›</text></view>
-      <view class="lead">{{sharesDesc}}</view>
-      <view class="card {{item.phase === 'current' ? 'hl' : ''}}" wx:for="{{shares}}" wx:key="key">
-        <view class="row"><text class="title-line">{{item.title}}</text><text class="pill {{item.phase}}">{{item.phaseText}}</text></view>
-        <view class="row"><text>{{item.ownerLine}}</text><text class="num">{{item.owner}}</text></view>
-        <view class="row"><text>{{item.partnerLine}}</text><text class="num">{{item.partner}}</text></view>
-        <view class="row" wx:if="{{item.advance}}"><text>{{item.advance.line}}</text><text class="num">{{item.advance.v}}</text></view>
-        <view class="sub-line" wx:if="{{item.wait}}">{{item.wait}}</view>
+    <block wx:if="{{wages}}">
+      <view class="wage-hero">
+        <view class="wage-hero-label">本月利润总额 <text class="muted">· {{wages.monthTitle}}</text></view>
+        <view class="wage-hero-v">{{wages.monthProfit}}</view>
+        <view class="wage-chip">{{wages.decadeChip}}</view>
+        <view class="wage-hl">
+          <view class="wage-hl-item" wx:for="{{wages.highlights}}" wx:key="uid">
+            <view class="small muted">{{item.label}}</view>
+            <view class="wage-hl-v">{{item.v}}</view>
+          </view>
+        </view>
       </view>
-    </view>
+      <view class="sec">
+        <view class="row"><view class="h2">{{wages.title}}</view><text class="small coral-t" bindtap="openExpenses">报销记账 ›</text></view>
+        <view class="lead">{{wages.sub}}</view>
+        <view class="card wage-card" wx:for="{{wages.cards}}" wx:key="key" style="--c:{{item.color}}">
+          <view class="wage-title" style="color:{{item.color}}">{{item.title}}</view>
+          <view class="wage-desc">{{item.desc}}</view>
+          <view class="wage-row" wx:for="{{item.rows}}" wx:for-item="r" wx:key="uid">
+            <text class="wage-name"><text class="wage-dot" style="background:{{item.color}}"></text>{{r.name}}</text>
+            <view class="wage-v" style="color:{{item.color}}">{{r.v}}<view class="wage-tag" wx:if="{{r.tag}}">{{r.tag}}</view></view>
+          </view>
+        </view>
+      </view>
+    </block>
 
     <view class="sec" wx:if="{{hasLine}}">
       <view class="row"><view class="h2">每月新增客户走势</view><view class="readout"><text class="small muted">{{readout.month}}</text> <text class="num">{{readout.count}} 位</text></view></view>

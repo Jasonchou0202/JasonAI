@@ -18,11 +18,6 @@
           <text class="num {{item.upcoming ? 'muted' : ''}}">{{item.overviewProfit}}</text>
         </view>
         <view class="sub-line">{{item.ownerLine}} {{item.ownerAmount}} · {{item.partnerLine}} {{item.partnerAmount}}</view>
-        <view class="sub-line coral-t" wx:if="{{item.receiveLine}}">{{item.receiveLine}}</view>
-      </view>
-      <view class="ov-total" wx:if="{{v.posted}}">
-        <text>已出账合计</text>
-        <text class="num">实际利润 {{v.posted.profit}}</text>
       </view>
     </view>
 
@@ -46,35 +41,7 @@
       <view class="row small muted"><text>{{item.splitTitle}}</text></view>
       <view class="row"><text>{{item.ownerLine}}</text><text class="num">{{item.ownerAmount}}</text></view>
       <view class="row"><text>{{item.partnerLine}}</text><text class="num">{{item.partnerAmount}}</text></view>
-      <view class="hr"></view>
-      <view class="row small muted"><text>本段垫付</text></view>
-      <view class="row"><text>{{item.ownerAdvanceLine}}</text><text class="num">{{item.ownerAdvance}}</text></view>
-      <view class="row"><text>{{item.partnerAdvanceLine}}</text><text class="num">{{item.partnerAdvance}}</text></view>
-      <view class="note {{item.hintStrong ? 'strong' : ''}}">
-        <view wx:if="{{item.hintStrong}}" class="small coral-t">结算提示</view>
-        <view>{{item.hint}}</view>
-        <view class="small" wx:if="{{item.hintSmall}}">{{item.hintSmall}}</view>
-      </view>
-    </view>
-
-    <view class="card" wx:if="{{v.posted}}">
-      <view class="small muted">{{v.title}}{{v.posted.range ? ' · ' + v.posted.range : ''}}</view>
-      <view class="h2">已出账合计</view>
-      <view class="grid2">
-        <view class="cell" wx:for="{{v.posted.metrics}}" wx:key="k"><view class="k">{{item.k}}</view><view class="v">{{item.v}}</view></view>
-        <view class="cell"><view class="k">{{v.posted.splitTitle}}</view><view class="small num">{{v.posted.ownerSplit}}</view><view class="small num">{{v.posted.partnerSplit}}</view></view>
-      </view>
-      <view class="note strong"><view class="coral-t">{{v.posted.receive}}</view><view class="small">{{v.posted.receiveNote}}</view></view>
-    </view>
-
-    <view class="sec">
-      <view class="h2">利润对照</view>
-      <view class="lead">{{v.compareLead}}</view>
-      <view class="card">
-        <canvas type="2d" id="compare" class="compare"></canvas>
-        <view class="legend"><text><text class="dot" style="background:#D97757"></text>只算销售的利润</text><text><text class="dot" style="background:#3D5A80"></text>扣成本后的实际利润</text></view>
-        <view class="sub-line">{{v.compareNote}}</view>
-      </view>
+      <view class="sub-line" wx:if="{{item.upcomingNote}}">{{item.upcomingNote}}</view>
     </view>
 
     <view class="sec">
@@ -93,7 +60,8 @@
           <view class="detail-meta">{{item.date}} · {{item.payer}} · {{item.receipt}}</view>
           <view class="detail-note" wx:if="{{item.note}}">{{item.note}}</view>
           <view class="detail-actions">
-            <text class="st st-{{item.status}}">{{item.statusText}}</text>
+            <view wx:if="{{item.statusEditable}}" class="st st-{{item.status}} st-pick" data-id="{{item.id}}" bindtap="pickStatus">{{item.statusText}} ▾</view>
+            <text wx:else class="st st-{{item.status}}">{{item.statusText}}</text>
             <view class="mini plain" wx:if="{{item.receiptCount}}" data-id="{{item.id}}" data-n="{{item.receiptCount}}" bindtap="receipts">看凭证</view>
             <view class="mini" wx:if="{{v.renewOn && item.renewable}}" data-id="{{item.id}}" bindtap="renew">续费提醒</view>
             <text class="small muted renew-done" wx:if="{{v.renewOn && item.renewText}}">✓ {{item.renewText}}</text>

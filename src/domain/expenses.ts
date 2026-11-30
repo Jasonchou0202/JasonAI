@@ -648,3 +648,148 @@ export function displayPayer(uid: string, people: People): string {
   if (uid === people.partnerUid) return people.partnerName || PARTNER_LABEL;
   return PARTNER_LABEL;
 }
+
+/* ───────── 十天工资卡（2026-11-30 Jason 定） ─────────
+ * 当前十天应得工资 = 本十天利润按四六分成（分成起算前全归章鱼哥）+ 本十天该人经管理员审批通过的报销
+ *   （审批通过 = 待报销 / 已报销；待确认、已驳回不算）
+ * 每人结余 = 本十天该人名下销售的收款合计 − 这些销售的进货成本合计（按销售归属算人，见 saleOwner）
+ * 本阶段需补发款 = 应得工资 − 结余（负数 = 此人手里钱多，需退回）
+ * 本月 / 本年度累计工资 = 本月 / 本年各十天应得工资之和（未到的十天为 0；年度从系统有数据的首月起）
+ */
+export interface PersonWage {
+  uid: string;
+  name: string;
+  /** 本十天分成比例：起算前章鱼哥 1、周诗懿 0；之后 0.6 / 0.4 */
+  share: number;
+  /** 本十天利润分成部分 */
+  profitPart: number;
+  /** 本十天本人已审批报销 */
+  approvedExpense: number;
+  /** 当前十天应得工资 */
+  wage: number;
+  /** 本十天本人名下收款 */
+  received: number;
+  /** 本十天本人名下进货成本 */
+  cost: number;
+  /** 结余 = received − cost */
+  balance: number;
+  /** 需补发款 = wage − balance（负数需退回） */
+  due: number;
+  /** 本月累计工资 */
+  month: number;
+  /** 本年度累计工资 */
+  year: number;
+}
+
+export interface WageBoard {
+  today: string;
+  decade: Decade;
+  /** 本十天实际利润（扣进货和已审批报销） */
+  decadeProfit: number;
+  /** 本月利润总额：本月已出账 + 进行中各十天实际利润之和 */
+  monthProfit: number;
+  /** 年度累计起算月（系统有数据的首月；本年无数据时为 1 月） */
+  yearFrom: string;
+  owner: PersonWage;
+  partner: PersonWage;
+}
+
+/**
+ * 销售归属人：记账时选的「谁的」（paidBy）优先，没有就看录入人；
+ * 是周诗懿的算周诗懿，其余（含旧数据没有这两个字段的）算章鱼哥
+ */
+export function saleOwner(sale: Pick<Sale, "createdBy" | "paidBy">, people: People): string {
+  const who = sale.paidBy || sale.createdBy;
+  return who && who === people.partnerUid && who !== people.ownerUid ? people.partnerUid : people.ownerUid;
+}
+
+/** 某个十天段两人的应得工资（分成 + 本人已审批报销） */
+export function decadeWages(
+  row: DecadeSettlement,
+  expenses: Expense[],
+  people: People,
+): { owner: number; partner: number; ownerExpense: number; partnerExpense: number } {
+  if (row.phase === "upcoming") return { owner: 0, partner: 0, ownerExpense: 0, partnerExpense: 0 };
+  const { from, to } = row.decade;
+  let ownerExpense = 0;
+  let partnerExpense = 0;
+  for (const e of expenses) {
+    if (e.deletedAt || e.date < from || e.date > to || !isBookedStatus(e.status) || !countsAsExpense(e.date)) continue;
+    if (e.paidBy && e.paidBy === people.partnerUid && e.paidBy !== people.ownerUid) partnerExpense += e.amount;
+    else ownerExpense += e.amount;
+  }
+  return {
+    owner: row.owner.amount + ownerExpense,
+    partner: row.partner.amount + partnerExpense,
+    ownerExpense,
+    partnerExpense,
+  };
+}
+
+export function wageBoard(
+  today: string,
+  sales: Sale[],
+  expenses: Expense[],
+  people: People,
+  payerEnabled: boolean,
+): WageBoard {
+  if (!validDate(today)) throw new Error("日期无效");
+  const active = sales.filter((s) => !s.deletedAt);
+  const cur = decadeOf(today);
+  const month = today.slice(0, 7);
+  const year = today.slice(0, 4);
+  const monthWages = (m: string) => {
+    const settled = settleMonth(m, today, active, expenses, people, payerEnabled);
+    let owner = 0;
+    let partner = 0;
+    for (const row of settled.decades) {
+      const w = decadeWages(row, expenses, people);
+      owner += w.owner;
+      partner += w.partner;
+    }
+    return { settled, owner, partner };
+  };
+  const thisMonth = monthWages(month);
+  const row = thisMonth.settled.decades[cur.index];
+  const w = decadeWages(row, expenses, people);
+  // 年度：从本年有数据的首月起，逐月累加到本月
+  const dated = [
+    ...active.map((s) => s.date),
+    ...expenses.filter((e) => !e.deletedAt && isBookedStatus(e.status) && countsAsExpense(e.date)).map((e) => e.date),
+  ].filter((d) => d.startsWith(year) && d <= today);
+  const first = dated.length ? dated.reduce((a, b) => (a < b ? a : b)).slice(0, 7) : month;
+  let yearOwner = 0;
+  let yearPartner = 0;
+  for (let m = first; m <= month; m = shiftMonth(m, 1)) {
+    const r = m === month ? thisMonth : monthWages(m);
+    yearOwner += r.owner;
+    yearPartner += r.partner;
+  }
+  const inDecade = active.filter((s) => s.date >= cur.from && s.date <= cur.to);
+  const sum = (uid: string, key: "revenue" | "cost") =>
+    inDecade.filter((s) => saleOwner(s, people) === uid).reduce((n, s) => n + s[key], 0);
+  const person = (
+    uid: string,
+    name: string,
+    share: number,
+    profitPart: number,
+    approvedExpense: number,
+    wage: number,
+    monthTotal: number,
+    yearTotal: number,
+  ): PersonWage => {
+    const received = sum(uid, "revenue");
+    const cost = sum(uid, "cost");
+    const balance = received - cost;
+    return { uid, name, share, profitPart, approvedExpense, wage, received, cost, balance, due: wage - balance, month: monthTotal, year: yearTotal };
+  };
+  return {
+    today,
+    decade: cur,
+    decadeProfit: row.profit,
+    monthProfit: thisMonth.settled.posted.profit,
+    yearFrom: first,
+    owner: person(people.ownerUid, row.owner.name, row.owner.share, row.owner.amount, w.ownerExpense, w.owner, thisMonth.owner, yearOwner),
+    partner: person(people.partnerUid, row.partner.name, row.partner.share, row.partner.amount, w.partnerExpense, w.partner, thisMonth.partner, yearPartner),
+  };
+}

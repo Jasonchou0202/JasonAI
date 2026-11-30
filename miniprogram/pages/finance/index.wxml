@@ -10,7 +10,7 @@
         <view class="icon-tile">报</view>
         <view class="grow">
           <view class="sheet-title">报销记账</view>
-          <view class="sheet-sub">十天合账、利润对照、本月明细</view>
+          <view class="sheet-sub">十天合账、本月报销明细</view>
         </view>
         <view class="muted arrow">›</view>
       </view>
@@ -42,7 +42,7 @@
         <view class="icon-tile">图</view>
         <view class="grow">
           <view class="sheet-title">经营图表</view>
-          <view class="sheet-sub">近十天利润、新增客户、四色块、矩阵</view>
+          <view class="sheet-sub">本月利润总额与工资卡、新增客户、四色块、矩阵</view>
         </view>
         <view class="muted arrow">›</view>
       </view>

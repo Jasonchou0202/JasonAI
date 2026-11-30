@@ -1,11 +1,11 @@
-// 经营图表：近十天利润（报销开关开时，放最上面）、每月新增客户走势、每月四色块、客户 × 产品矩阵。
+// 经营图表：本月利润总额 + 本阶段工资卡（报销开关开时，放最上面）、每月新增客户走势、每月四色块、客户 × 产品矩阵。
 // 统计在云端 miniapp.insights / expenses.shares 里算（权限和网页一样），这里只画图；计算全部复用 src/domain。
 const ui = require("../lib/ui");
 const b2 = require("../lib/b2");
 const { canvas, drawLine } = require("../lib/canvas");
 const RANGES = [{ id: "month", label: "本月" }, { id: "quarter", label: "本季度" }, { id: "year", label: "本年" }];
 Page({
-  data: { loading: true, error: "", rule: b2.NEW_RULE_TEXT, legend: [], line: null, shown: 0, quad: null, end: 0, ranges: RANGES, range: "month", matrix: [], shares: [], sharesDesc: b2.DECADE_SHARES_DESC },
+  data: { loading: true, error: "", rule: b2.NEW_RULE_TEXT, legend: [], line: null, shown: 0, quad: null, end: 0, ranges: RANGES, range: "month", matrix: [], wages: null },
   onLoad() {
     this.setData({ legend: b2.QUADRANTS.map((q) => ({ q, label: b2.QUADRANT_INFO[q].label, color: b2.QUADRANT_INFO[q].color })) });
   },
@@ -33,7 +33,7 @@ Page({
             hasLine: rows.length > 0,
             end, quad: b2.quadMonthsView(d.quadMonths, end),
             matrix: b2.matrixView(d.matrix[this.data.range]),
-            shares: s && s.items ? b2.decadeSharesView(s.items) : [],
+            wages: s ? b2.wageBoardView(s.wages) : null,
           },
           () => this.draw(),
         );

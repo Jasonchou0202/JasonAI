@@ -1,18 +1,18 @@
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import type { Api } from "../domain/model";
 import type { DecadeSettlement, MonthCompare, Expense, MonthSettlement } from "../domain/expenses";
-import { EXPENSE_STATUS_LABEL, PROFIT_SHARE_BEFORE_REFUND_HINT, PROFIT_SHARE_START_DATE, formatCnDate, receiptSummary, shareLabel, shiftMonth } from "../domain/expenses";
+import { EXPENSE_STATUS_LABEL, PROFIT_SHARE_START_DATE, formatCnDate, receiptSummary, shareLabel, shiftMonth } from "../domain/expenses";
 import { ReceiptLinks } from "./ReceiptLinks";
 import { RenewButton } from "./ExpenseRenew";
 import type { ExpenseRenew } from "../domain/renew";
 import { useState } from "react";
 import { money } from "../domain/finance";
-import { today } from "../domain/dates";
 import { useTeam } from "../lib/team-ui";
 import { ErrorNote, useQuery } from "./ui";
 
 const SPLIT_FROM = formatCnDate(PROFIT_SHARE_START_DATE);
 import "../expenses.css";
+import "../wage-cards.css";
 
 interface SettlementPayload extends MonthSettlement {
   compare: MonthCompare[];
@@ -78,43 +78,46 @@ function DecadeCard({ row }: { row: DecadeSettlement }) {
         <div className="exp-row"><span>{row.owner.name} {shareLabel(row.owner.share)}</span><b>{share(row.owner.amount)}</b></div>
         <div className="exp-row"><span>{row.partner.name} {shareLabel(row.partner.share)}</span><b>{share(row.partner.amount)}</b></div>
       </div>
-      <hr className="exp-hr" />
-      <div className="exp-kv">
-        <div className="exp-row"><span>本段垫付</span><span /></div>
-        <div className="exp-row"><span>{row.owner.name}垫付</span><b>{row.sharesOpen ? share(row.owner.advance) : upcoming ? share(0) : "不用退"}</b></div>
-        <div className="exp-row"><span>{row.sharesOpen ? `${row.partner.name}垫付` : `${row.partner.name}垫付的报销`}</span><b>{share(row.partner.advance)}</b></div>
-      </div>
-      {upcoming ? (
-        <div className="exp-hint upcoming">本段未出账，不做结算</div>
-      ) : (
-        <div className="exp-hint">
-          <em>结算提示</em>
-          <span>{row.partner.name}应收回 ¥{money(row.partnerReceive)}</span>
-          {!row.sharesOpen && <small>{PROFIT_SHARE_BEFORE_REFUND_HINT}</small>}
-        </div>
-      )}
+      {upcoming && <div className="exp-hint upcoming">本段未出账</div>}
     </article>
   );
 }
 
-function CompareChart({ rows, today }: { rows: MonthCompare[]; today: string }) {
-  const peak = Math.max(...rows.flatMap((r) => [r.salesProfit, r.profit]), 100);
+/** 报销状态选项：审批通过后才能在「未报销 / 已报销」之间切换（未报销 = 原「待报销」） */
+const REIMBURSE_OPTIONS = [
+  { value: "pending_reimburse", label: "未报销" },
+  { value: "reimbursed", label: "已报销" },
+] as const;
+
+function StatusCell({
+  row,
+  admin,
+  busy,
+  onPick,
+}: {
+  row: Expense;
+  admin: boolean;
+  busy: boolean;
+  onPick: (row: Expense, status: "pending_reimburse" | "reimbursed") => void;
+}) {
+  const approved = row.status === "pending_reimburse" || row.status === "reimbursed";
+  if (!approved) return <span className={`exp-status ${row.status}`}>{EXPENSE_STATUS_LABEL[row.status]}</span>;
+  const label = row.status === "reimbursed" ? "已报销" : "未报销";
+  if (!admin) return <span className={`exp-reimb ${row.status}`}>{label}</span>;
   return (
-    <div className="exp-compare" aria-label="利润对照图">
-      {rows.map((r) => {
-        const salesH = Math.max((Math.max(0, r.salesProfit) / peak) * 100, r.salesProfit > 0 ? 4 : 0);
-        const actualH = Math.max((Math.max(0, r.profit) / peak) * 100, r.profit > 0 ? 4 : 0);
-        return (
-          <div className="exp-compare-col" key={r.month}>
-            <div className="exp-compare-bars">
-              <span className="sales" style={{ height: `${salesH}%` }} title={`只算销售 ${money(r.salesProfit)}`} />
-              <span className="actual" style={{ height: `${actualH}%` }} title={`实际利润 ${money(r.profit)}`} />
-            </div>
-            <small>{Number(r.month.slice(5, 7))}月</small>
-          </div>
-        );
-      })}
-    </div>
+    <select
+      className={`exp-reimb ${row.status}`}
+      aria-label={`报销状态：${label}`}
+      value={row.status}
+      disabled={busy}
+      onChange={(e) => onPick(row, e.target.value as "pending_reimburse" | "reimbursed")}
+    >
+      {REIMBURSE_OPTIONS.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -125,6 +128,7 @@ export function ExpensesPage({
   onMonth,
   onNew,
   onPending,
+  onChanged,
 }: {
   api: Api;
   version: number;
@@ -132,6 +136,8 @@ export function ExpensesPage({
   onMonth: (month: string) => void;
   onNew: () => void;
   onPending: () => void;
+  /** 改完报销状态后刷新（App 里会提示并重读） */
+  onChanged?: (text: string) => void;
 }) {
   const { me } = useTeam();
   const admin = me.role === "admin";
@@ -143,14 +149,39 @@ export function ExpensesPage({
   );
   // 刚设好的续费提醒：先在本页显示，不必整页重读
   const [renewed, setRenewed] = useState<Record<string, ExpenseRenew>>({});
+  // 报销状态：改完先在本页显示，保存失败退回原状态
+  const [statusOf, setStatusOf] = useState<Record<string, { status: Expense["status"]; revision: number }>>({});
+  const [savingId, setSavingId] = useState("");
+  const [statusErr, setStatusErr] = useState("");
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!data || loading) return <p className="subtle">正在打开报销记账…</p>;
   const [y, m] = month.split("-");
-  const postedFrom = data.decades.find((d) => d.phase !== "upcoming")?.decade.from;
-  const postedTo = [...data.decades].reverse().find((d) => d.phase !== "upcoming")?.decade.to;
   const booked = data.details.filter((d) => d.status === "pending_reimburse" || d.status === "reimbursed");
   const pending = data.details.filter((d) => d.status === "pending_confirm");
   const renewOn = !!data.renewEnabled;
+  const rows = data.details.map((r) => (statusOf[r.id] && statusOf[r.id].revision >= r.revision ? { ...r, ...statusOf[r.id] } : r));
+  const pickStatus = async (row: Expense, status: "pending_reimburse" | "reimbursed") => {
+    if (row.status === status) return;
+    setStatusErr("");
+    setSavingId(row.id);
+    try {
+      const saved = await api.call<Expense>("expenses.update", {
+        id: row.id,
+        requestId: crypto.randomUUID(),
+        revision: row.revision,
+        expense: { status },
+      });
+      setStatusOf((m) => ({ ...m, [row.id]: { status: saved.status, revision: saved.revision } }));
+      onChanged?.(status === "reimbursed" ? "已标为已报销" : "已标为未报销");
+    } catch (e) {
+      setStatusErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingId("");
+    }
+  };
+  const statusCell = (row: Expense) => (
+    <StatusCell row={row} admin={admin} busy={savingId === row.id} onPick={pickStatus} />
+  );
   const renewCell = (row: Expense) => (
     <RenewButton
       api={api}
@@ -200,16 +231,10 @@ export function ExpensesPage({
               <p>
                 <span>{row.owner.name} {shareLabel(row.owner.share)} {yenOrDash(row.owner.amount, upcoming)}</span>
                 <span>{row.partner.name} {shareLabel(row.partner.share)} {yenOrDash(row.partner.amount, upcoming)}</span>
-                {(row.sharesOpen || !upcoming) && <span>{row.partner.name}应收回 {yenOrDash(row.partnerReceive, upcoming)}</span>}
               </p>
             </article>
           );
         })}
-        <div className="exp-overview-total">
-          <strong>已出账合计</strong>
-          <span>实际利润 ¥{money(data.posted.profit)}</span>
-          <span>{data.people.partner.name}应收回 ¥{money(data.posted.partnerReceive)}</span>
-        </div>
       </section>
       <p className="exp-details-jump">下滑查看各段明细与报销清单</p>
       <div className="exp-decades">
@@ -217,62 +242,15 @@ export function ExpensesPage({
           <DecadeCard key={row.decade.from} row={row} />
         ))}
       </div>
-      <section className="exp-posted" aria-label="已出账合计">
-          <div className="exp-posted-title">
-            <small>
-              {y} 年 {Number(m)} 月
-              {postedFrom && postedTo ? ` · ${slashDate(postedFrom)}–${slashDate(postedTo)}` : ""}
-            </small>
-            <b>已出账合计</b>
-          </div>
-          <div className="exp-posted-metrics">
-            <div><span>销售收入</span><b>¥{money(data.posted.revenue)}</b></div>
-            <div><span>进货成本</span><b>¥{money(data.posted.cost)}</b></div>
-            <div><span>报销成本</span><b>¥{money(data.posted.expense)}</b></div>
-            <div><span>总成本</span><b>¥{money(data.posted.totalCost)}</b></div>
-            <div><span>实际利润</span><b>¥{money(data.posted.profit)}</b></div>
-            <div>
-              <span>{data.posted.partner.share === 0 ? `分账 · ${SPLIT_FROM}前不分成` : data.posted.partner.share > 0 ? "六四分账" : "分账"}</span>
-              <b style={{ fontSize: "0.95rem", fontWeight: 650 }}>
-                {data.people.owner.name} {shareLabel(data.posted.owner.share)}　¥{money(data.posted.owner.amount)}
-                <br />
-                {data.people.partner.name} {shareLabel(data.posted.partner.share)}　¥{money(data.posted.partner.amount)}
-              </b>
-            </div>
-          </div>
-          <div className="exp-posted-hint">
-            {postedFrom && postedTo ? `${slashDate(postedFrom)}–${slashDate(postedTo)} 日结算提示` : "结算提示"}
-            <div>{data.people.partner.name}应收回 ¥{money(data.posted.partnerReceive)}</div>
-            <small>
-              {data.posted.partner.share === 0
-                ? `垫付的报销 ¥${money(data.posted.partner.advance)} + 分成 ¥0 · ${PROFIT_SHARE_BEFORE_REFUND_HINT}`
-                : `垫付 ¥${money(data.posted.partner.advance)} + 四成利润 ¥${money(data.posted.partner.amount)}${data.posted.partner.share < 0 ? `（${SPLIT_FROM}起；此前只退垫付的报销）` : ""}`}
-              {data.decades.some((d) => d.phase === "upcoming") ? " · 未出账段未计入" : ""}
-            </small>
-          </div>
-        </section>
-      <div className={`exp-lower ${renewOn ? "renew-on" : ""}`}>
-        <section className="exp-panel">
-          <h2>利润对照</h2>
-          <p className="exp-lead">近 {data.compare.length} 个月对照。{month === today().slice(0, 7) && data.compare.some((c) => c.partial) ? `${Number(m)} 月只记已出账或进行中的段。` : ""}</p>
-          <CompareChart rows={data.compare} today={data.today} />
-          <div className="exp-legend">
-            <span><i className="sales" />只算销售的利润</span>
-            <span><i className="actual" />扣成本后的实际利润</span>
-          </div>
-          <p className="exp-compare-note">
-            {Number(m)} 月{data.compare.find((c) => c.month === month)?.partial ? "按已记账的段合计" : "整月合计"}
-            （只算销售 ¥{money(data.posted.salesProfit)}，扣成本后 ¥{money(data.posted.profit)}）
-            {data.decades.some((d) => d.phase === "upcoming") ? "；未出账段未计入。" : "。"}
-          </p>
-        </section>
+      <div className={`exp-lower exp-lower-single ${renewOn ? "renew-on" : ""}`}>
         <section className="exp-panel">
           <div className="exp-table-head">
             <div>
               <h2>本月报销明细</h2>
               <p className="exp-lead">
-                已入账 {booked.length} 笔，合计 ¥{money(booked.reduce((n, r) => n + r.amount, 0))}。
-                {pending.length > 0 ? `待确认 ${pending.length} 笔尚未入账，不计入合账。` : ""}
+                已审批 {booked.length} 笔，合计 ¥{money(booked.reduce((n, r) => n + r.amount, 0))}（计入应得工资）。
+                {pending.length > 0 ? `待确认 ${pending.length} 笔尚未审批，不计入合账和工资。` : ""}
+                {admin && booked.length > 0 ? "报销状态可直接点选：未报销 / 已报销，改完自动保存。" : ""}
               </p>
             </div>
             {admin && pending.length > 0 && (
@@ -281,6 +259,7 @@ export function ExpensesPage({
               </button>
             )}
           </div>
+          {statusErr && <ErrorNote>{statusErr}</ErrorNote>}
           {data.details.length === 0 ? (
             <p className="subtle">这个月还没有报销记录。</p>
           ) : (
@@ -298,7 +277,7 @@ export function ExpensesPage({
                 </tr>
               </thead>
               <tbody>
-                {data.details.map((row) => (
+                {rows.map((row) => (
                   <tr key={row.id}>
                     <td>{slashDate(row.date)}</td>
                     <td>{row.categoryName}</td>
@@ -308,16 +287,14 @@ export function ExpensesPage({
                       {receiptSummary(row)}
                       {row.receipts?.length ? <ReceiptLinks api={api} id={row.id} /> : null}
                     </td>
-                    <td>
-                      <span className={`exp-status ${row.status}`}>{EXPENSE_STATUS_LABEL[row.status]}</span>
-                    </td>
+                    <td>{statusCell(row)}</td>
                     {renewOn && <td className="exp-renew-cell">{renewCell(row)}</td>}
                   </tr>
                 ))}
               </tbody>
             </table>
             <ul className="exp-detail-cards">
-              {data.details.map((row) => (
+              {rows.map((row) => (
                 <li key={row.id} className="exp-detail-card">
                   <div className="exp-detail-top">
                     <strong>{row.categoryName}</strong>
@@ -328,7 +305,7 @@ export function ExpensesPage({
                     <span>{row.payerName}</span>
                     <span>{receiptSummary(row)}</span>
                     {row.receipts?.length ? <ReceiptLinks api={api} id={row.id} /> : null}
-                    <span className={`exp-status ${row.status}`}>{EXPENSE_STATUS_LABEL[row.status]}</span>
+                    {statusCell(row)}
                   </div>
                   {row.note ? <p className="exp-detail-note">{row.note}</p> : null}
                   {renewOn && <div className="exp-detail-renew">{renewCell(row)}</div>}

@@ -192,7 +192,11 @@ const wx: Record<string, any> = {
     setTimeout(() => (el.style.display = "none"), 1200);
   },
   showModal: (o: { success?: (r: { confirm: boolean }) => void }) => o.success?.({ confirm: false }),
-  showActionSheet() {},
+  // 预览里 ?sheet=N 时自动选第 N 项（验收用）；不带时不弹
+  showActionSheet(o: { success?: (r: { tapIndex: number }) => void }) {
+    const i = params.get("sheet");
+    if (i !== null) setTimeout(() => o.success?.({ tapIndex: Number(i) }), 0);
+  },
   setTabBarBadge({ index, text }: { index: number; text: string }) {
     const b = document.querySelector(`[data-tab-badge="${index}"]`) as HTMLElement | null;
     if (b) (b.textContent = text), (b.style.display = "block");
