@@ -1,4 +1,18 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+// 示例账本的报销记录在 2026 年 11 月；报销页默认打开当前月。
+async function openNovember2026(page: Page) {
+  const nav = page.locator(".exp-month-nav");
+  const label = nav.locator("strong");
+  const target = "2026 年 11 月";
+  for (let i = 0; i < 24; i++) {
+    const current = ((await label.innerText()) || "").replace(/\s+/g, " ").trim();
+    if (current === target) return;
+    await nav.getByRole("button", { name: "上个月" }).click();
+    await expect(label).not.toHaveText(current);
+  }
+  await expect(label).toHaveText(target);
+}
 
 // 工资卡与报销状态（报销预览示例账本，只在本机内存，不连云端）
 test.describe("看板工资卡 / 报销状态可选", () => {
@@ -24,6 +38,7 @@ test.describe("看板工资卡 / 报销状态可选", () => {
   test("报销记账：删掉本段垫付、已出账合计、利润对照；状态可选 未报销 / 已报销 并保存", async ({ page }) => {
     await page.goto("?expense-preview=reset#/expenses");
     await expect(page.getByRole("heading", { name: "报销记账" })).toBeVisible();
+    await openNovember2026(page);
     await expect(page.getByText("本段垫付")).toHaveCount(0);
     await expect(page.getByText("已出账合计")).toHaveCount(0);
     await expect(page.getByText("利润对照")).toHaveCount(0);
@@ -37,8 +52,10 @@ test.describe("看板工资卡 / 报销状态可选", () => {
     const after = page.locator("table.exp-table tr").filter({ hasText: key.slice(0, 5) }).locator("select.exp-reimb.reimbursed");
     await expect(after.first()).toBeVisible();
     expect(await after.first().evaluate((e) => getComputedStyle(e).color)).toBe("rgb(46, 125, 79)");
-    // 重新打开（不重置账本）仍是已报销：已存进账本
+    // 重新打开（不重置账本）仍是已报销：已存进账本。再次进入仍默认当前月，先回到 11 月。
     await page.goto("?expense-preview=1#/expenses");
+    await expect(page.getByRole("heading", { name: "报销记账" })).toBeVisible();
+    await openNovember2026(page);
     await expect(page.locator("table.exp-table select.exp-reimb.reimbursed").first()).toBeVisible();
     // 待确认的不能选
     await expect(page.locator("table.exp-table .exp-status.pending_confirm").first()).toBeVisible();
