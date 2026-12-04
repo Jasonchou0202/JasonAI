@@ -97,6 +97,16 @@ export function CustomerProfileEditor({ api, customer, onSaved }: { api: Api; cu
       onSaved("客户信息和需求已保存");
     }
   }
+  async function retryLast() {
+    if (await mutation.retry()) {
+      setOpen(false);
+      onSaved("客户信息和需求已保存");
+    }
+  }
+  async function abandonAndSave() {
+    if (!mutation.abandon()) return;
+    await save();
+  }
   const err = /不支持的操作/.test(mutation.error)
     ? "云端账本还没有更新到支持「客户信息和需求收集」的版本，暂时无法保存；部署更新后即可使用。"
     : mutation.error;
@@ -117,6 +127,22 @@ export function CustomerProfileEditor({ api, customer, onSaved }: { api: Api; cu
         </div>
         {!open && <button className="button secondary" onClick={() => setOpen(true)}>编辑客户信息和需求</button>}
       </div>
+      {mutation.hasPending && (
+        <div className="customer-pending" role="status">
+          <p>上一次保存的结果尚未确认。可以重试上次保存，或放弃上次、用当前内容保存。</p>
+          {err && <ErrorNote>{err}</ErrorNote>}
+          {!open && (
+            <div className="customer-actions">
+              <button type="button" className="button secondary" disabled={mutation.busy} onClick={() => void retryLast()}>
+                {mutation.busy ? "保存中…" : "重试上次保存"}
+              </button>
+              <button type="button" className="button secondary" disabled={mutation.busy} onClick={() => void abandonAndSave()}>
+                放弃上次，用当前内容保存
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {!open ? (
         <dl className={`profile-view${savedAccounts.length ? " has-claude" : ""}`}>
           <div><dt>职业</dt><dd>{customer.profile?.occupation || "未填写"}</dd></div>
@@ -136,7 +162,7 @@ export function CustomerProfileEditor({ api, customer, onSaved }: { api: Api; cu
           <div><dt>偏好付款方式</dt><dd>{customer.profile?.payment || "未填写"}</dd></div>
         </dl>
       ) : (
-        <form className="profile-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <form className="profile-form" onSubmit={(e) => { e.preventDefault(); if (!mutation.hasPending) void save(); }}>
           <label htmlFor="pf-occ">职业标签</label>
           <div>
             <input id="pf-occ" list="pf-occ-list" maxLength={40} value={form.occupation ?? ""} placeholder="选择或输入职业" onChange={(e) => set({ occupation: e.target.value })} />
@@ -223,10 +249,21 @@ export function CustomerProfileEditor({ api, customer, onSaved }: { api: Api; cu
             <option value="">未选择</option>
             {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
-          {err && <ErrorNote>{err}</ErrorNote>}
+          {err && !mutation.hasPending && <ErrorNote>{err}</ErrorNote>}
           <div className="customer-actions">
             <button type="button" className="button secondary" onClick={() => { setOpen(false); setForm({ needs: [], ...customer.profile, claudeAccounts: draftsFrom(customer.profile) }); }}>取消</button>
-            <button type="submit" className="button primary" disabled={mutation.busy}><Save size={16} />{mutation.busy ? "保存中…" : "保存客户信息和需求"}</button>
+            {mutation.hasPending ? (
+              <>
+                <button type="button" className="button secondary" disabled={mutation.busy} onClick={() => void retryLast()}>
+                  {mutation.busy ? "保存中…" : "重试上次保存"}
+                </button>
+                <button type="button" className="button secondary" disabled={mutation.busy} onClick={() => void abandonAndSave()}>
+                  放弃上次，用当前内容保存
+                </button>
+              </>
+            ) : (
+              <button type="submit" className="button primary" disabled={mutation.busy}><Save size={16} />{mutation.busy ? "保存中…" : "保存客户信息和需求"}</button>
+            )}
           </div>
         </form>
       )}

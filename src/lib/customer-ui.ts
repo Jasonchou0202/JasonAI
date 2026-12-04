@@ -7,6 +7,12 @@ import type {
 } from "../domain/model";
 import { cloudApi } from "./cloud";
 import { message } from "../components/ui";
+import {
+  commitMutation,
+  mutationStorageKey,
+  readPendingMutation,
+  type PendingMutation,
+} from "./pending-mutation";
 
 export type CustomerMode = "demo" | "cloud";
 export interface Customer {
@@ -171,75 +177,60 @@ export function removeLocal(key: string) {
     /* A successful request stays successful. */
   }
 }
-interface PendingMutation {
-  action: string;
-  payload: Record<string, unknown>;
-  requestId: string;
-}
 const mutationLocks = new Set<string>();
-export function isRejectedMutation(error: unknown) {
-  const text = error instanceof Error ? error.message : "";
-  return /已在另一处修改|请先恢复日程|客户不存在|日程不存在|形成循环|编号无效|标题、反馈或下一步无效|提醒选项无效|时间须为有效|目标客户|来源客户|回收站|合并数量|版本无效|不支持的操作|客户画像|客户信息|职业标签|客户需求|需求记录|付款方式/.test(
-    text,
-  );
-}
+export { isRejectedMutation } from "./pending-mutation";
 /** Persist the exact request before sending. An uncertain response is retried verbatim. */
 export function useCustomerMutation(
   api: Api,
   mode: CustomerMode,
   scope: string,
 ) {
-  const key = `zhangyuge-customer-mutation-${mode}-${scope}`;
-  const pending = useRef<PendingMutation | undefined>(readLocal(key));
+  const key = mutationStorageKey(mode, scope);
+  const pending = useRef<PendingMutation | undefined>(readPendingMutation(readLocal(key)));
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pendingOp, setPendingOp] = useState(pending.current);
   const [hasPending, setHasPending] = useState(Boolean(pending.current));
+  function sync() {
+    const stored = readPendingMutation(readLocal(key));
+    pending.current = stored;
+    setPendingOp(stored);
+    setHasPending(Boolean(stored));
+  }
   useEffect(() => {
-    pending.current = readLocal(key);
-    setHasPending(Boolean(pending.current));
+    sync();
     setError("");
   }, [key, api]);
-  async function run(action: string, payload: Record<string, unknown>) {
+  const io = {
+    read: () => readLocal<PendingMutation>(key) || pending.current,
+    write: (value: PendingMutation) => writeLocal(key, value),
+    remove: () => removeLocal(key),
+  };
+  async function execute(opts: {
+    action: string;
+    payload: Record<string, unknown>;
+    requestId: string;
+    retry?: boolean;
+  }) {
     if (lock.current || mutationLocks.has(key)) return false;
     lock.current = true;
     mutationLocks.add(key);
     setBusy(true);
     setError("");
     try {
-      const operation = readLocal<PendingMutation>(key) || pending.current;
-      if (operation) {
-        pending.current = operation;
-        setHasPending(true);
-      }
-      if (
-        operation &&
-        (operation.action !== action ||
-          JSON.stringify(operation.payload) !== JSON.stringify(payload))
-      )
-        throw new Error("上一次操作的结果尚未确认，请先重试该操作");
-      const request = operation || {
-        action,
-        payload,
-        requestId: crypto.randomUUID(),
-      };
-      writeLocal(key, request);
-      pending.current = request;
-      setHasPending(true);
-      await api.call(request.action, {
-        ...request.payload,
-        requestId: request.requestId,
+      const result = await commitMutation(io, {
+        ...opts,
+        call: (action, body) => api.call(action, body),
       });
-      removeLocal(key);
-      pending.current = undefined;
-      setHasPending(false);
+      sync();
+      if (!result.ok) {
+        setError(message(new Error(result.error)));
+        return false;
+      }
       return true;
     } catch (e) {
-      if (isRejectedMutation(e)) {
-        removeLocal(key);
-        pending.current = undefined;
-        setHasPending(false);
-      }
+      sync();
       setError(message(e));
       return false;
     } finally {
@@ -248,7 +239,26 @@ export function useCustomerMutation(
       setBusy(false);
     }
   }
-  return { run, busy, error, hasPending, pending: pending.current };
+  async function run(action: string, payload: Record<string, unknown>) {
+    return execute({ action, payload, requestId: crypto.randomUUID() });
+  }
+  /** 原样重放尚未确认的请求（同一 requestId）。 */
+  async function retry() {
+    return execute({ retry: true, action: "", payload: {}, requestId: "" });
+  }
+  /** 清掉尚未确认的请求。清不掉时返回 false，避免接着用新内容再写一笔。 */
+  function abandon() {
+    if (lock.current || mutationLocks.has(key)) return false;
+    removeLocal(key);
+    sync();
+    if (pending.current) {
+      setError("浏览器无法清除上次保存记录，请重试上次保存");
+      return false;
+    }
+    setError("");
+    return true;
+  }
+  return { run, retry, abandon, busy, error, hasPending, pending: pendingOp };
 }
 export type SalesView = "month" | "recent" | "all";
 /** 某笔成交是否在所选范围内。近 3 个月 = 本月和前两个月，不含未来月份。 */

@@ -65,6 +65,7 @@ __export(index_exports, {
   RECEIPT_MAX_FILES: () => RECEIPT_MAX_FILES,
   REIMBURSE_CHOICES: () => REIMBURSE_CHOICES,
   RELAY_MAX_BYTES: () => RELAY_MAX_BYTES,
+  UNCONFIRMED_MUTATION: () => UNCONFIRMED_MUTATION,
   WEB_URL: () => WEB_URL,
   addDays: () => addDays,
   auditActionText: () => auditActionText,
@@ -73,6 +74,7 @@ __export(index_exports, {
   blankClaudeAccount: () => blankClaudeAccount,
   claudeAccountNo: () => claudeAccountNo,
   claudeAccountSummary: () => claudeAccountSummary,
+  commitMutation: () => commitMutation,
   compareBars: () => compareBars,
   customerDetailView: () => customerDetailView,
   decadeShareTitle: () => decadeShareTitle,
@@ -98,12 +100,14 @@ __export(index_exports, {
   mergeCandidates: () => mergeCandidates,
   money: () => money,
   monthLabel: () => monthLabel,
+  mutationStorageKey: () => mutationStorageKey,
   parseInvoiceAmount: () => parseInvoiceAmount,
   parseYuan: () => parseYuan,
   pendingRow: () => pendingRow,
   profileClaudeView: () => profileClaudeView,
   profileOptions: () => profileOptions,
   quadMonthsView: () => quadMonthsView,
+  readPendingMutation: () => readPendingMutation,
   receiptEntry: () => receiptEntry,
   receiptMime: () => receiptMime,
   receiptSummary: () => receiptSummary,
@@ -384,7 +388,7 @@ var OCCUPATION_PRESETS = [
 ];
 var CLAUDE_NEED = "Claude 质保需求";
 var NEED_PRESETS = [CLAUDE_NEED, "AI 视频生成", "Agent 学习", "Grok Bot"];
-var CLAUDE_TYPES = ["Claude Max", "Claude Ultra"];
+var CLAUDE_TYPES = ["Claude Pro", "Claude Max", "Claude Ultra"];
 var CLAUDE_USAGES = ["网页端", "终端"];
 var CLAUDE_COMPUTERS = ["Windows 电脑", "苹果电脑"];
 function blankClaudeAccount(a) {
@@ -718,6 +722,84 @@ function targetText(r, n) {
     default:
       return "—";
   }
+}
+
+// src/lib/pending-mutation.ts
+var UNCONFIRMED_MUTATION = "上一次操作的结果尚未确认，请先重试该操作";
+function mutationStorageKey(mode, scope) {
+  return `zhangyuge-customer-mutation-${mode}-${scope}`;
+}
+function readPendingMutation(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return void 0;
+  const v = raw;
+  if (typeof v.action !== "string" || !v.action) return void 0;
+  if (typeof v.requestId !== "string" || !v.requestId) return void 0;
+  if (!v.payload || typeof v.payload !== "object" || Array.isArray(v.payload)) return void 0;
+  return { action: v.action, payload: v.payload, requestId: v.requestId };
+}
+function isRejectedMutation(error) {
+  const text = error instanceof Error ? error.message : "";
+  return /已在另一处修改|请先恢复日程|客户不存在|日程不存在|形成循环|编号无效|标题、反馈或下一步无效|提醒选项无效|时间须为有效|目标客户|来源客户|回收站|合并数量|版本无效|不支持的操作|客户画像|客户信息|职业标签|客户需求|需求记录|付款方式/.test(
+    text
+  );
+}
+function samePayload(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+function prepareMutation(opts) {
+  const { pending, action, payload, requestId: requestId2 } = opts;
+  if (pending && (pending.action !== action || !samePayload(pending.payload, payload)))
+    return { error: UNCONFIRMED_MUTATION };
+  return { request: pending != null ? pending : { action, payload, requestId: requestId2 } };
+}
+function errorText(error) {
+  const text = error instanceof Error ? error.message : "";
+  return text || "操作未完成，请稍后重试";
+}
+async function commitMutation(io, opts) {
+  if (opts.abandon) {
+    try {
+      io.remove();
+    } catch (error) {
+      return { ok: false, error: errorText(error) };
+    }
+  }
+  const pending = opts.abandon ? void 0 : readPendingMutation(io.read());
+  let request;
+  if (opts.retry && !opts.abandon) {
+    if (!pending) return { ok: false, error: "没有可重试的保存" };
+    request = pending;
+  } else {
+    const prepared = prepareMutation({
+      pending,
+      action: opts.action,
+      payload: opts.payload,
+      requestId: opts.requestId
+    });
+    if ("error" in prepared) return { ok: false, error: prepared.error };
+    request = prepared.request;
+  }
+  try {
+    io.write(request);
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+  try {
+    await opts.call(request.action, __spreadProps(__spreadValues({}, request.payload), { requestId: request.requestId }));
+  } catch (error) {
+    if (isRejectedMutation(error)) {
+      try {
+        io.remove();
+      } catch (e) {
+      }
+    }
+    return { ok: false, error: errorText(error) };
+  }
+  try {
+    io.remove();
+  } catch (e) {
+  }
+  return { ok: true, request };
 }
 
 // src/miniapp-b2/index.ts

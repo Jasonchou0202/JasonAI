@@ -655,6 +655,11 @@
 .customer-pending p {
   margin-bottom: 8px;
 }
+.customer-pending .customer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 @media (max-width: 1024px) {
   .customer-agenda {
     grid-template-columns: 1fr;

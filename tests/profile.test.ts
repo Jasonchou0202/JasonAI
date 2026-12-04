@@ -134,8 +134,19 @@ it("需求占比按根客户统计、并入已合并客户", () => {
   expect(r.rows).toEqual([{ need: "B", count: 2, pct: 100 }, { need: "A", count: 1, pct: 50 }]);
 });
 
-import { claudeAccountSummary, CLAUDE_NEED } from "../src/domain/profile";
+import { claudeAccountSummary, CLAUDE_NEED, CLAUDE_TYPES } from "../src/domain/profile";
+import { handle } from "../server/handler";
 describe("Claude 账号", () => {
+  it("账号类型从左到右是 Pro、Max、Ultra；已有 Max / Ultra 仍可保存", () => {
+    expect([...CLAUDE_TYPES]).toEqual(["Claude Pro", "Claude Max", "Claude Ultra"]);
+    const base = { usage: "终端" as const, computer: "苹果电脑" as const, email: "example03@mail.com" };
+    for (const type of ["Claude Pro", "Claude Max", "Claude Ultra"] as const) {
+      expect(validateProfile({ needs: [CLAUDE_NEED], claudeAccounts: [{ ...base, type }] }).claudeAccounts?.[0].type).toBe(type);
+    }
+    expect(() => validateProfile({ needs: [CLAUDE_NEED], claudeAccounts: [{ ...base, type: "Claude Team" }] })).toThrow("Claude Pro / Claude Max / Claude Ultra");
+    expect(claudeAccountSummary({ type: "Claude Pro", usage: "网页端", computer: "Windows 电脑", email: "example03@mail.com", hubStudioPhone: "138****0003" }, 0))
+      .toBe("① Pro · 网页端 · Windows 电脑 · example03@mail.com · HubStudio 138****0003");
+  });
   const web = { type: "Claude Max" as const, usage: "网页端" as const, computer: "Windows 电脑" as const, email: "example01@mail.com", hubStudioPhone: "138****0001", password: "secret" };
   const cli = { type: "Claude Ultra" as const, usage: "终端" as const, computer: "苹果电脑" as const, email: "example02@mail.com", hubStudioPhone: "13900001111", password: "secret" };
   it("兼容没有账号的旧档案；丢弃密码；终端不存手机号；空卡跳过", () => {
@@ -178,5 +189,24 @@ describe("Claude 账号", () => {
     const clearedNeed = await execute(store, ctx, "customers.profile.save", { id: c.id, revision: saved.revision, requestId: "ca2", profile: { needs: ["Agent 学习"] } }) as Customer;
     expect(clearedNeed.profile?.needs).toEqual(["Agent 学习"]);
     expect(clearedNeed.profile?.claudeAccounts).toEqual([kept]);
+  });
+  it("销售与小程序云函数共用的 handle 接受 Pro，且不改已有 Max / Ultra", async () => {
+    // sales（server/cloud.ts）和 miniapp（server/miniapp-cloud.ts）都把业务交给 handle → validateProfile
+    const hash = async (s: string) => createHash("sha256").update(s).digest("hex");
+    const ctx: Context = { uid: "owner", ownerUid: "owner", hash, now: () => "2026-12-04T04:00:00.000Z" };
+    const store = new MemoryStore();
+    await execute(store, ctx, "sales.create", { requestId: "r-pro", sale: { productId: "", productName: "Plus 会员", customer: "示例客户", date: "2026-12-01", revenue: 1000, cost: 100, note: "" } });
+    const c = ((await execute(store, ctx, "customers.list", {})) as Customer[])[0];
+    const account = (type: string) => ({ type, usage: "终端", computer: "苹果电脑", email: "example03@mail.com" });
+    const saved = await handle(() => store, ctx, { action: "customers.profile.save", payload: { id: c.id, revision: c.revision, requestId: "pro-1", profile: { needs: [CLAUDE_NEED], claudeAccounts: [account("Claude Pro")] } } });
+    expect(saved).toMatchObject({ ok: true });
+    expect((saved as { data: Customer }).data.profile?.claudeAccounts).toEqual([account("Claude Pro")]);
+    const again = await handle(() => store, ctx, { action: "customers.profile.save", payload: { id: c.id, revision: (saved as { data: Customer }).data.revision, requestId: "max-1", profile: { needs: [CLAUDE_NEED], claudeAccounts: [account("Claude Max")] } } });
+    expect((again as { data: Customer }).data.profile?.claudeAccounts?.[0].type).toBe("Claude Max");
+    const ultra = await handle(() => store, ctx, { action: "customers.profile.save", payload: { id: c.id, revision: (again as { data: Customer }).data.revision, requestId: "ultra-1", profile: { needs: [CLAUDE_NEED], claudeAccounts: [account("Claude Ultra")] } } });
+    expect((ultra as { data: Customer }).data.profile?.claudeAccounts?.[0].type).toBe("Claude Ultra");
+    const rejected = await handle(() => store, ctx, { action: "customers.profile.save", payload: { id: c.id, revision: (ultra as { data: Customer }).data.revision, requestId: "bad-type", profile: { needs: [CLAUDE_NEED], claudeAccounts: [account("Claude Team")] } } });
+    expect(rejected).toMatchObject({ ok: false, error: expect.stringContaining("账号类型") });
+    expect(((await execute(store, ctx, "customers.list", {})) as Customer[])[0].profile?.claudeAccounts?.[0].type).toBe("Claude Ultra");
   });
 });

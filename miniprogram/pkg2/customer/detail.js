@@ -2,6 +2,7 @@
 // 开票信息入口（开票开关开时）、名称合并/拆分入口（只给管理员）。打开方式：/pkg2/customer/detail?id=客户编号[&month=yyyy-MM|all]
 const ui = require("../lib/ui");
 const b2 = require("../lib/b2");
+const draft = require("../../utils/draft");
 function accountRows(list) {
   return (list && list.length ? list : [b2.emptyClaudeAccount()]).map((a, i) => ({
     type: a.type || "",
@@ -14,7 +15,7 @@ function accountRows(list) {
   }));
 }
 Page({
-  data: { loading: true, error: "", busy: false, id: "", name: "", aliases: [], view: "", month: "", hint: "", v: null, limit: 20, admin: false, invoices: false, profile: null, editing: false, form: null, options: null, monthText: "", accountSummaries: [], showClaude: false, types: b2.CLAUDE_TYPES, usages: b2.CLAUDE_USAGES, computers: b2.CLAUDE_COMPUTERS },
+  data: { loading: true, error: "", busy: false, hasPending: false, id: "", name: "", aliases: [], view: "", month: "", hint: "", v: null, limit: 20, admin: false, invoices: false, profile: null, editing: false, form: null, options: null, monthText: "", accountSummaries: [], showClaude: false, types: b2.CLAUDE_TYPES, usages: b2.CLAUDE_USAGES, computers: b2.CLAUDE_COMPUTERS },
   onLoad(q) {
     const thisMonth = b2.today().slice(0, 7);
     const m = q && q.month;
@@ -29,7 +30,22 @@ Page({
   onPullDownRefresh() {
     this.load().then(() => wx.stopPullDownRefresh());
   },
+  pendingKey() {
+    return b2.mutationStorageKey("cloud", "profile-" + this.data.id);
+  },
+  mutationIO() {
+    const key = this.pendingKey();
+    return {
+      read: () => draft.read(key) || undefined,
+      write: (value) => draft.write(key, value),
+      remove: () => draft.remove(key),
+    };
+  },
+  syncPending() {
+    this.setData({ hasPending: !!b2.readPendingMutation(draft.read(this.pendingKey())) });
+  },
   load() {
+    this.syncPending();
     return Promise.all([ui.me(), ui.call("customers.detail", { id: this.data.id, month: "all" }), ui.call("customers.list", {})])
       .then(([me, d, list]) => {
         this.detail = d;
@@ -53,9 +69,13 @@ Page({
           profile: { occupation: p.occupation || "", needs: p.needs || [], needNote: p.needNote || "", payment: p.payment || "", claudeAccounts: p.claudeAccounts || [] },
           options: b2.profileOptions(list.map((c) => c.profile).filter(Boolean)),
         });
+        this.syncPending();
         this.render();
       })
-      .catch((e) => this.setData({ loading: false, error: e.message }));
+      .catch((e) => {
+        this.syncPending();
+        this.setData({ loading: false, error: e.message });
+      });
   },
   render() {
     if (!this.detail) return;
@@ -137,20 +157,58 @@ Page({
     if (list.length <= 1) return;
     this.formPatch({ accounts: accountRows(list.filter((_, j) => j !== Number(e.currentTarget.dataset.i))) });
   },
-  saveProfile() {
-    const f = this.data.form;
-    const c = this.detail.customer;
-    const needs = f.needs.filter((x) => x.on).map((x) => x.n);
+  currentProfilePayload() {
+    const c = this.detail && this.detail.customer;
+    if (!c) return null;
+    const editing = this.data.editing && this.data.form;
+    const occupation = editing ? this.data.form.occupation || "" : (this.data.profile && this.data.profile.occupation) || "";
+    const needNote = editing ? this.data.form.needNote || "" : (this.data.profile && this.data.profile.needNote) || "";
+    const payment = editing ? this.data.form.payment || "" : (this.data.profile && this.data.profile.payment) || "";
+    const needs = editing ? this.data.form.needs.filter((x) => x.on).map((x) => x.n) : ((this.data.profile && this.data.profile.needs) || []);
+    const accounts = editing ? this.data.form.accounts || [] : (this.data.profile && this.data.profile.claudeAccounts) || [];
     const profile = {
-      ...(f.occupation.trim() ? { occupation: f.occupation.trim() } : {}),
+      ...(occupation.trim() ? { occupation: occupation.trim() } : {}),
       needs,
-      ...(f.needNote.trim() ? { needNote: f.needNote } : {}),
-      ...(f.payment ? { payment: f.payment } : {}),
+      ...(needNote.trim() ? { needNote: needNote } : {}),
+      ...(payment ? { payment } : {}),
     };
-    if (needs.indexOf(b2.CLAUDE_NEED) >= 0) {
-      profile.claudeAccounts = (f.accounts || []).filter((a) => !b2.blankClaudeAccount(a));
-    }
-    ui.run(this, () => ui.call("customers.profile.save", { id: c.id, revision: c.revision, profile, requestId: b2.requestId() }), "已保存").then((ok) => ok && (this.setData({ editing: false }), this.load()));
+    if (needs.indexOf(b2.CLAUDE_NEED) >= 0) profile.claudeAccounts = accounts.filter((a) => !b2.blankClaudeAccount(a));
+    return { id: c.id, revision: c.revision, profile };
+  },
+  commitProfile(flags) {
+    flags = flags || {};
+    if (this.data.busy || !this.detail) return Promise.resolve(null);
+    const payload = this.currentProfilePayload();
+    if (!payload) return Promise.resolve(null);
+    const io = this.mutationIO();
+    return ui.run(this, () => b2.commitMutation(io, {
+      action: "customers.profile.save",
+      payload,
+      requestId: b2.requestId(),
+      retry: !!flags.retry,
+      abandon: !!flags.abandon,
+      call: (action, body) => ui.call(action, body),
+    }).then((r) => {
+      this.syncPending();
+      if (!r.ok) throw new Error(r.error);
+      return r;
+    }), "已保存").then((ok) => {
+      this.syncPending();
+      if (ok) {
+        this.setData({ editing: false });
+        this.load();
+      }
+      return ok;
+    });
+  },
+  saveProfile() {
+    return this.commitProfile({});
+  },
+  retryProfile() {
+    return this.commitProfile({ retry: true });
+  },
+  abandonProfile() {
+    return this.commitProfile({ abandon: true });
   },
   invoiceProfile() {
     wx.navigateTo({ url: `/pkg2/invoices/profile?customerId=${this.detail.customer.id}&name=${encodeURIComponent(this.data.name)}` });
