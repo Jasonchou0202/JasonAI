@@ -288,6 +288,7 @@ export function profileOptions(used: { occupation?: string; needs?: string[] }[]
 }
 
 export { CLAUDE_COMPUTERS, CLAUDE_NEED, CLAUDE_TYPES, CLAUDE_USAGES, blankClaudeAccount, claudeAccountSummary };
+export { commitMutation, mutationStorageKey, readPendingMutation, UNCONFIRMED_MUTATION } from "../lib/pending-mutation";
 export function emptyClaudeAccount() {
   return { type: "", usage: "", computer: "", email: "", hubStudioPhone: "" };
 }

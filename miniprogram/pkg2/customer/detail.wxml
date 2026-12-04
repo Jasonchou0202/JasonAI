@@ -49,6 +49,11 @@
     </view>
     <view class="sec">
       <view class="row"><view class="h2">客户信息和需求收集</view><view class="mini" wx:if="{{!editing}}" bindtap="edit">编辑</view></view>
+      <view class="note" wx:if="{{hasPending}}">上一次保存的结果尚未确认。可以重试上次保存，或放弃上次、用当前内容保存。</view>
+      <view class="actions pending-actions" wx:if="{{hasPending}}">
+        <view class="mini dark" bindtap="retryProfile">{{busy ? '保存中…' : '重试上次保存'}}</view>
+        <view class="mini plain" bindtap="abandonProfile">放弃上次，用当前内容保存</view>
+      </view>
       <view class="card" wx:if="{{!editing}}">
         <view class="row"><text class="muted">职业</text><text>{{profile.occupation || '未填'}}</text></view>
         <view class="row"><text class="muted">付款方式</text><text>{{profile.payment || '未填'}}</text></view>
@@ -101,7 +106,7 @@
         <textarea class="textarea" maxlength="2000" value="{{form.needNote}}" data-k="needNote" bindinput="fset"></textarea>
         <view class="label sp">偏好付款方式</view>
         <view class="chips"><view class="chip {{form.payment === item ? 'on' : ''}}" wx:for="{{options.payments}}" wx:key="*this" data-v="{{item}}" bindtap="pickPay">{{item}}</view></view>
-        <view class="actions"><view class="mini dark" bindtap="saveProfile">保存客户信息和需求</view><view class="mini plain" bindtap="cancel">取消</view></view>
+        <view class="actions"><view class="mini dark" wx:if="{{!hasPending}}" bindtap="saveProfile">{{busy ? '保存中…' : '保存客户信息和需求'}}</view><view class="mini plain" bindtap="cancel">取消</view></view>
       </view>
     </view>
     <view class="card menu">

@@ -21,7 +21,9 @@
 .acct-no { font-size: 26rpx; font-weight: 700; }
 .acct-del { font-size: 24rpx; color: #6B5A50; padding: 8rpx; }
 .seg.wrap { flex-wrap: wrap; }
-.seg.wrap .it { flex: 1 1 40%; min-width: 200rpx; box-sizing: border-box; }
+.seg.wrap .it { flex: 1 1 30%; min-width: 150rpx; box-sizing: border-box; }
+.pending-actions { margin-top: 12rpx; }
+.pending-actions .mini { margin: 12rpx 12rpx 0 0; }
 .sp2 { margin-top: 16rpx; }
 .add-acct { margin-top: 4rpx; text-align: center; font-size: 25rpx; font-weight: 600; color: #4F4038; border: 2rpx dashed #D4B89A; border-radius: 16rpx; padding: 16rpx; }
 .claude-hint { font-size: 22rpx; color: #6B5A50; margin-top: 16rpx; line-height: 1.55; }

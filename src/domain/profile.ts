@@ -9,7 +9,8 @@ export const CLAUDE_NEED = "Claude 质保需求";
 export const NEED_PRESETS = [CLAUDE_NEED, "AI 视频生成", "Agent 学习", "Grok Bot"];
 
 /** 勾选「Claude 质保需求」后记录的 Claude 账号：只记邮箱和手机号，不存任何密码 */
-export const CLAUDE_TYPES = ["Claude Max", "Claude Ultra"] as const;
+/** 从左到右：Pro、Max、Ultra。已有的 Max / Ultra 档案仍然有效。 */
+export const CLAUDE_TYPES = ["Claude Pro", "Claude Max", "Claude Ultra"] as const;
 export const CLAUDE_USAGES = ["网页端", "终端"] as const;
 export const CLAUDE_COMPUTERS = ["Windows 电脑", "苹果电脑"] as const;
 export const CLAUDE_ACCOUNTS_MAX = 20;
@@ -54,7 +55,7 @@ export function validateClaudeAccounts(raw: unknown): ClaudeAccount[] {
     const no = `第 ${i + 1} 个 Claude 账号`;
     if (!r || typeof r !== "object" || Array.isArray(r)) throw new Error(`${no}格式无效`);
     const a = r as Record<string, unknown>;
-    if (!CLAUDE_TYPES.includes(a.type as ClaudeAccount["type"])) throw new Error(`${no}：请选择账号类型（Claude Max / Claude Ultra）`);
+    if (!CLAUDE_TYPES.includes(a.type as ClaudeAccount["type"])) throw new Error(`${no}：请选择账号类型（${CLAUDE_TYPES.join(" / ")}）`);
     if (!CLAUDE_USAGES.includes(a.usage as ClaudeAccount["usage"])) throw new Error(`${no}：请选择使用方式（网页端 / 终端）`);
     if (!CLAUDE_COMPUTERS.includes(a.computer as ClaudeAccount["computer"])) throw new Error(`${no}：请选择 Claude 配置电脑类型`);
     if (typeof a.email !== "string" || !a.email.trim()) throw new Error(`${no}：请填写 Claude 注册邮箱`);
