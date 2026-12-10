@@ -3,7 +3,7 @@
  * 打包成 miniprogram/pkg2/lib/b2.js（CommonJS），页面 require 后直接用；计算全部复用 src/domain，
  * 所以小程序和网页算出来的数一致。这里不读写任何数据，也不碰 wx API。
  */
-import { money, parseYuan, totals } from "../domain/finance";
+import { money, moneyInput, parseYuan, totals } from "../domain/finance";
 import { addDays, today } from "../domain/dates";
 import {
   EXPENSE_START_DATE,
@@ -49,7 +49,7 @@ import { treemap } from "../lib/treemap";
 import { actionText, bjShort, diffText, targetText, type AuditRowLike } from "../lib/audit-text";
 import type { Sale } from "../domain/model";
 
-export { money, parseYuan, today, addDays, shiftMonth, displayCustomerName, formatCnDate, shareLabel, receiptSummary, deriveHasInvoice, selectableCategories, receiptMime, invoiceFileMime };
+export { money, moneyInput, parseYuan, today, addDays, shiftMonth, displayCustomerName, formatCnDate, shareLabel, receiptSummary, deriveHasInvoice, selectableCategories, receiptMime, invoiceFileMime };
 export { EXPENSE_START_DATE, PROFIT_SHARE_START_DATE, RECEIPT_KINDS, RECEIPT_KIND_LABEL, RECEIPT_MAX_FILES, INVOICE_FILE_MAX, INVOICE_FILE_MAX_BYTES, FIELD_KEYS, FIELD_LABEL };
 export { renewName, renewLabel, renewRemindDate };
 export { NEED_PRESETS, OCCUPATION_PRESETS, PAYMENT_METHODS, NEW_RULE_TEXT, QUADRANTS, QUADRANT_INFO };
@@ -158,6 +158,8 @@ export function expensesView(data: SettlementPayload, admin: boolean, month: str
       statusText: reimburseLabel(r.status),
       /** 审批通过的才能在 未报销 / 已报销 间切换（管理员） */
       statusEditable: admin && (r.status === "pending_reimburse" || r.status === "reimbursed"),
+      /** 已审批、计入应得工资的，管理员可以修改和删除；待确认、已驳回不行，成员也不行 */
+      canManage: admin && (r.status === "pending_reimburse" || r.status === "reimbursed"),
       note: r.note || "",
       renewText: r.renew ? `已设提醒 · ${Number(r.renew.date.slice(5, 7))}月${Number(r.renew.date.slice(8, 10))}日` : "",
       renewable: !r.renew && r.status !== "rejected",

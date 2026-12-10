@@ -188,6 +188,83 @@ describe("云函数 expenses.shares 带工资卡；报销状态可在未报销 /
     expect(r.ok).toBe(false);
     expect((s.data.expenses[id] as Expense).status).toBe("reimbursed");
   });
+
+  it("管理员改已计入报销的金额后，应得工资按新金额重算；其它字段保持", async () => {
+    const s = seed();
+    const call = caller(s);
+    const id = (Object.values(s.data.expenses) as Expense[]).find((e) => e.date === "2026-11-24")!.id;
+    const beforeRow = { ...(s.data.expenses[id] as Expense) };
+    const before = (await call(OWNER, "expenses.shares")).data.wages;
+    const r = await call(OWNER, "expenses.update", { id, requestId: "amt1", revision: 1, expense: { amount: yuan(400) } });
+    expect(r.ok).toBe(true);
+    const afterRow = s.data.expenses[id] as Expense;
+    expect(afterRow.amount).toBe(yuan(400));
+    expect(afterRow.status).toBe("pending_reimburse");
+    expect(afterRow.revision).toBe(2);
+    expect({ ...afterRow, amount: beforeRow.amount, revision: 1, updatedAt: beforeRow.updatedAt, lastMutation: undefined, updatedBy: undefined }).toEqual({
+      ...beforeRow,
+      lastMutation: undefined,
+      updatedBy: undefined,
+    });
+    const after = (await call(OWNER, "expenses.shares")).data.wages;
+    // 本十天报销 +100：利润少 100，章鱼哥分成少 60、报销多 100，工资 +40；周诗懿分成少 40
+    expect(after.owner.approvedExpense).toBe(before.owner.approvedExpense + yuan(100));
+    expect(after.owner.wage).toBe(before.owner.wage + yuan(40));
+    expect(after.partner.approvedExpense).toBe(before.partner.approvedExpense);
+    expect(after.partner.wage).toBe(before.partner.wage - yuan(40));
+    expect(after.owner.month).toBe(before.owner.month + yuan(40));
+    expect(after.partner.month).toBe(before.partner.month - yuan(40));
+    const settled = await call(OWNER, "expenses.settlement", { month: "2026-11" });
+    expect(settled.data.decades.find((d: { decade: { from: string } }) => d.decade.from === "2026-11-21").expense).toBe(yuan(900));
+    expect(settled.data.details.find((d: { id: string }) => d.id === id).amount).toBe(yuan(400));
+  });
+
+  it("管理员删除已计入报销后，列表不再显示，应得工资不再计入这笔", async () => {
+    const s = seed();
+    const call = caller(s);
+    const id = (Object.values(s.data.expenses) as Expense[]).find((e) => e.date === "2026-11-24")!.id;
+    const before = (await call(OWNER, "expenses.shares")).data.wages;
+    const del = await call(OWNER, "expenses.delete", { id, requestId: "del1", revision: 1 });
+    expect(del.ok).toBe(true);
+    expect(del.data.deletedAt).toBeTruthy();
+    expect((s.data.expenses[id] as Expense).deletedAt).toBe(NOW);
+    const after = (await call(OWNER, "expenses.shares")).data.wages;
+    // 去掉章鱼哥 300：利润多 300，他的分成多 180、报销少 300，工资 −120；周诗懿分成多 120
+    expect(after.owner.approvedExpense).toBe(before.owner.approvedExpense - yuan(300));
+    expect(after.owner.wage).toBe(before.owner.wage - yuan(120));
+    expect(after.partner.wage).toBe(before.partner.wage + yuan(120));
+    expect(after.owner.month).toBe(before.owner.month - yuan(120));
+    const settled = await call(OWNER, "expenses.settlement", { month: "2026-11" });
+    expect(settled.data.details.some((d: { id: string }) => d.id === id)).toBe(false);
+    expect(settled.data.decades.find((d: { decade: { from: string } }) => d.decade.from === "2026-11-21").expense).toBe(yuan(500));
+  });
+
+  it("成员不能改已入账报销，也不能改删别人的；工资不变", async () => {
+    const s = seed();
+    const call = caller(s);
+    const ownId = (Object.values(s.data.expenses) as Expense[]).find((e) => e.date === "2026-11-28" && !e.deletedAt)!.id;
+    const otherId = (Object.values(s.data.expenses) as Expense[]).find((e) => e.date === "2026-11-24")!.id;
+    (s.data.expenses[ownId] as Expense).createdBy = ZHOU;
+    const before = (await call(OWNER, "expenses.shares")).data.wages;
+    // 自己录入、但已经入账：仍不能改（不放宽「已入账的记录不能再改」）
+    expect(await call(ZHOU, "expenses.update", { id: ownId, requestId: "m1", revision: 1, expense: { amount: yuan(1) } })).toMatchObject({
+      ok: false,
+      code: "ADMIN_ONLY",
+    });
+    expect(await call(ZHOU, "expenses.update", { id: otherId, requestId: "m2", revision: 1, expense: { amount: yuan(1) } })).toMatchObject({
+      ok: false,
+      code: "NOT_OWNER_OF_RECORD",
+    });
+    expect(await call(ZHOU, "expenses.delete", { id: otherId, requestId: "m3", revision: 1 })).toMatchObject({
+      ok: false,
+      code: "NOT_OWNER_OF_RECORD",
+    });
+    expect((s.data.expenses[ownId] as Expense).amount).toBe(yuan(500));
+    expect((s.data.expenses[otherId] as Expense).amount).toBe(yuan(300));
+    expect((s.data.expenses[ownId] as Expense).deletedAt).toBeNull();
+    expect((s.data.expenses[otherId] as Expense).deletedAt).toBeNull();
+    expect((await call(OWNER, "expenses.shares")).data.wages).toEqual(before);
+  });
 });
 
 describe("小程序视图（b2）与网页同一套数", () => {
@@ -223,10 +300,11 @@ describe("小程序视图（b2）与网页同一套数", () => {
       details: expenses.filter((e) => !e.deletedAt).map((e) => ({ ...e, payerName: "x" })),
     };
     const admin = b2.expensesView(data, true, "2026-11");
-    expect(admin.details.map((d) => [d.statusText, d.statusEditable])).toEqual([
-      ["未报销", true], ["已报销", true], ["待确认", false], ["已驳回", false], ["已报销", true],
+    expect(admin.details.map((d) => [d.statusText, d.statusEditable, d.canManage])).toEqual([
+      ["未报销", true, true], ["已报销", true, true], ["待确认", false, false], ["已驳回", false, false], ["已报销", true, true],
     ]);
-    expect(b2.expensesView(data, false, "2026-11").details.every((d) => !d.statusEditable)).toBe(true);
+    const member = b2.expensesView(data, false, "2026-11");
+    expect(member.details.every((d) => !d.statusEditable && !d.canManage)).toBe(true);
     expect("posted" in admin).toBe(false);
     expect("compare" in admin).toBe(false);
   });

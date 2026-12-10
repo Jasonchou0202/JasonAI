@@ -24,3 +24,33 @@
 .detail-actions { margin-top: 20rpx; display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; }
 .detail-actions .mini + .mini { margin-left: 0; }
 .renew-done { line-height: 56rpx; margin-left: 0; }
+.confirm-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  background: rgba(43, 33, 28, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48rpx;
+  box-sizing: border-box;
+}
+.confirm-card {
+  width: 100%;
+  background: #fff;
+  border-radius: 28rpx;
+  padding: 40rpx 32rpx 32rpx;
+  text-align: center;
+  box-sizing: border-box;
+}
+.confirm-card .h2 { margin: 0 0 16rpx; text-align: center; }
+.confirm-sum { font-size: 30rpx; font-weight: 700; color: #2B211C; }
+.confirm-body { margin: 12rpx 0 0; font-size: 26rpx; color: #6B5A50; line-height: 1.6; }
+.confirm-body.next { margin: 0 0 28rpx; }
+.confirm-actions { display: flex; gap: 20rpx; }
+.confirm-actions .btn { flex: 1; margin-top: 0; height: 84rpx; border-radius: 16rpx; font-weight: 700; }
+.confirm-actions .cancel { background: #F6EFE4; color: #2B211C; }
+.confirm-actions .del { background: #C0392B; color: #fff; }

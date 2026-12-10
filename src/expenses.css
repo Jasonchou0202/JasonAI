@@ -1241,3 +1241,77 @@
 @media (max-width: 640px) {
   .exp-renew-actions .button { flex: 1; }
 }
+
+/* 已计入报销：状态旁边的修改 / 删除 */
+.exp-ops {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.exp-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #e8c4b6;
+  background: #fff;
+  color: #b4532f;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+.exp-act:hover { background: #faece7; }
+.exp-act.danger { color: #9e2a1e; border-color: #e8c0b8; }
+.exp-act.danger:hover { background: #fdecea; }
+.exp-act:disabled { opacity: 0.6; cursor: progress; }
+
+.exp-confirm-dialog {
+  padding: 28px 22px 20px;
+  border: 0;
+  border-radius: 22px;
+  width: min(360px, calc(100vw - 32px));
+  background: #fff;
+  color: var(--text-1);
+  text-align: center;
+  box-shadow: 0 20px 60px #5a352033;
+}
+.exp-confirm-dialog::backdrop { background: #2b211c73; }
+.exp-confirm-dialog h2 {
+  margin: 0 0 12px;
+  font-size: 1.25rem;
+  letter-spacing: -0.03em;
+}
+.exp-confirm-sum {
+  margin: 0 0 8px;
+  font-weight: 700;
+  font-size: var(--fs-3);
+}
+.exp-confirm-dialog > p:not(.exp-confirm-sum) {
+  margin: 0 0 18px;
+  color: var(--text-2);
+  font-size: var(--fs-2);
+  line-height: 1.6;
+}
+.exp-confirm-dialog .error-note { text-align: left; margin-bottom: 14px; }
+.exp-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.exp-confirm-actions button {
+  height: 46px;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  font-size: var(--fs-2);
+  font-weight: 700;
+  cursor: pointer;
+}
+.exp-confirm-actions button:disabled { opacity: 0.65; cursor: progress; }
+.exp-confirm-cancel { background: #f6efe4; color: #2b211c; }
+.exp-confirm-delete { background: #c0392b; color: #fff; }

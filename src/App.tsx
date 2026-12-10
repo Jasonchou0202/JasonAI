@@ -726,7 +726,7 @@ export default function App() {
                   "my-log": "我的操作记录",
                   expenses: "报销记账",
                   invoices: "开票",
-                  "expense-entry": "记一笔报销",
+                  "expense-entry": routeParams().get("id") ? "修改这笔报销" : "记一笔报销",
                   "expense-pending": "待确认",
                 }[page]
               }
@@ -965,7 +965,13 @@ export default function App() {
                   version={version}
                   month={routeParams().get("month") || new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit" }).format(new Date())}
                   onMonth={(month) => go("expenses", "month=" + month)}
-                  onNew={() => go("expense-entry")}
+                  onNew={() => go("expense-entry", routeParams().get("month") ? "month=" + routeParams().get("month") : "")}
+                  onEdit={(id) => {
+                    const month =
+                      routeParams().get("month") ||
+                      new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit" }).format(new Date());
+                    go("expense-entry", new URLSearchParams({ id, month }).toString());
+                  }}
                   onPending={() => go("expense-pending")}
                   onChanged={(text) => changed(text)}
                 />
@@ -973,12 +979,18 @@ export default function App() {
               {page === "expense-entry" && meLoad === "pending" && <Loading />}
               {page === "expense-entry" && identityReady && knownMe.expensesEnabled && (
                 <ExpenseForm
+                  key={routeParams().get("id") || "new"}
                   api={api}
+                  expenseId={routeParams().get("id") || ""}
                   onSaved={(text) => {
                     changed(text);
-                    go("expenses");
+                    const back = routeParams().get("month");
+                    go("expenses", back ? "month=" + back : "");
                   }}
-                  onBack={() => go("expenses")}
+                  onBack={() => {
+                    const back = routeParams().get("month");
+                    go("expenses", back ? "month=" + back : "");
+                  }}
                 />
               )}
               {page === "expense-pending" && meLoad === "pending" && <Loading />}
