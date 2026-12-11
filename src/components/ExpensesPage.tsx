@@ -5,10 +5,10 @@ import { EXPENSE_STATUS_LABEL, PROFIT_SHARE_START_DATE, formatCnDate, receiptSum
 import { ReceiptLinks } from "./ReceiptLinks";
 import { RenewButton } from "./ExpenseRenew";
 import type { ExpenseRenew } from "../domain/renew";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { money } from "../domain/finance";
 import { useTeam } from "../lib/team-ui";
-import { ErrorNote, useQuery } from "./ui";
+import { ErrorNote, message, useQuery } from "./ui";
 
 const SPLIT_FROM = formatCnDate(PROFIT_SHARE_START_DATE);
 import "../expenses.css";
@@ -89,6 +89,68 @@ const REIMBURSE_OPTIONS = [
   { value: "reimbursed", label: "已报销" },
 ] as const;
 
+function counted(row: Expense) {
+  return row.status === "pending_reimburse" || row.status === "reimbursed";
+}
+
+function DeleteConfirm({
+  row,
+  busy,
+  error,
+  onCancel,
+  onDelete,
+}: {
+  row: Expense;
+  busy: boolean;
+  error: string;
+  onCancel: () => void;
+  onDelete: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    const before = document.activeElement as HTMLElement | null;
+    d?.showModal();
+    return () => {
+      d?.close();
+      if (before?.isConnected) before.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="exp-confirm-dialog"
+      aria-labelledby="exp-delete-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onCancel();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current && !busy) onCancel();
+      }}
+    >
+      <h2 id="exp-delete-title">删除这笔报销？</h2>
+      <p className="exp-confirm-sum">
+        {row.categoryName} · ¥{money(row.amount)} · {slashDate(row.date)}
+      </p>
+      <p>
+        删除后，这笔不再计入应得工资，
+        <br />
+        列表里也不再显示。
+      </p>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <div className="exp-confirm-actions">
+        <button type="button" className="exp-confirm-cancel" onClick={onCancel} disabled={busy}>
+          取消
+        </button>
+        <button type="button" className="exp-confirm-delete" onClick={onDelete} disabled={busy}>
+          {busy ? "正在删除…" : "删除"}
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
 function StatusCell({
   row,
   admin,
@@ -128,6 +190,7 @@ export function ExpensesPage({
   onMonth,
   onNew,
   onPending,
+  onEdit,
   onChanged,
 }: {
   api: Api;
@@ -136,7 +199,9 @@ export function ExpensesPage({
   onMonth: (month: string) => void;
   onNew: () => void;
   onPending: () => void;
-  /** 改完报销状态后刷新（App 里会提示并重读） */
+  /** 打开已计入报销的修改页（仅管理员按钮会调用） */
+  onEdit: (id: string) => void;
+  /** 改完报销状态或删除后刷新（App 里会提示并重读） */
   onChanged?: (text: string) => void;
 }) {
   const { me } = useTeam();
@@ -153,6 +218,9 @@ export function ExpensesPage({
   const [statusOf, setStatusOf] = useState<Record<string, { status: Expense["status"]; revision: number }>>({});
   const [savingId, setSavingId] = useState("");
   const [statusErr, setStatusErr] = useState("");
+  const [confirm, setConfirm] = useState<Expense | null>(null);
+  const [deleteErr, setDeleteErr] = useState("");
+  const [deleting, setDeleting] = useState(false);
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!data || loading) return <p className="subtle">正在打开报销记账…</p>;
   const [y, m] = month.split("-");
@@ -182,6 +250,46 @@ export function ExpensesPage({
   const statusCell = (row: Expense) => (
     <StatusCell row={row} admin={admin} busy={savingId === row.id} onPick={pickStatus} />
   );
+  const manageCell = (row: Expense) => {
+    if (!admin || !counted(row)) return null;
+    const busy = savingId === row.id || deleting;
+    return (
+      <span className="exp-ops">
+        <button type="button" className="exp-act" disabled={busy} onClick={() => onEdit(row.id)}>
+          修改
+        </button>
+        <button
+          type="button"
+          className="exp-act danger"
+          disabled={busy}
+          onClick={() => {
+            setDeleteErr("");
+            setConfirm(row);
+          }}
+        >
+          删除
+        </button>
+      </span>
+    );
+  };
+  const remove = async (row: Expense) => {
+    if (deleting) return;
+    setDeleteErr("");
+    setDeleting(true);
+    try {
+      await api.call("expenses.delete", {
+        id: row.id,
+        requestId: crypto.randomUUID(),
+        revision: row.revision,
+      });
+      setConfirm(null);
+      onChanged?.("已删除，这笔不再计入应得工资");
+    } catch (e) {
+      setDeleteErr(message(e));
+    } finally {
+      setDeleting(false);
+    }
+  };
   const renewCell = (row: Expense) => (
     <RenewButton
       api={api}
@@ -274,6 +382,7 @@ export function ExpensesPage({
                   <th>凭证</th>
                   <th>状态</th>
                   {renewOn && <th>续费</th>}
+                  {admin && <th>操作</th>}
                 </tr>
               </thead>
               <tbody>
@@ -289,6 +398,7 @@ export function ExpensesPage({
                     </td>
                     <td>{statusCell(row)}</td>
                     {renewOn && <td className="exp-renew-cell">{renewCell(row)}</td>}
+                    {admin && <td>{manageCell(row)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -306,6 +416,7 @@ export function ExpensesPage({
                     <span>{receiptSummary(row)}</span>
                     {row.receipts?.length ? <ReceiptLinks api={api} id={row.id} /> : null}
                     {statusCell(row)}
+                    {manageCell(row)}
                   </div>
                   {row.note ? <p className="exp-detail-note">{row.note}</p> : null}
                   {renewOn && <div className="exp-detail-renew">{renewCell(row)}</div>}
@@ -316,6 +427,17 @@ export function ExpensesPage({
           )}
         </section>
       </div>
+      {confirm && (
+        <DeleteConfirm
+          row={confirm}
+          busy={deleting}
+          error={deleteErr}
+          onCancel={() => {
+            if (!deleting) setConfirm(null);
+          }}
+          onDelete={() => void remove(confirm)}
+        />
+      )}
     </div>
   );
 }

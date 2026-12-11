@@ -2,7 +2,7 @@
 const ui = require("../lib/ui");
 const b2 = require("../lib/b2");
 Page({
-  data: { loading: true, error: "", month: "", v: null, admin: false, busy: false },
+  data: { loading: true, error: "", month: "", v: null, admin: false, busy: false, confirm: null },
   onLoad(q) {
     this.setData({ month: (q && /^\d{4}-\d{2}$/.test(q.month || "") && q.month) || b2.today().slice(0, 7) });
   },
@@ -52,6 +52,34 @@ Page({
   },
   add() {
     wx.navigateTo({ url: "/pkg2/expenses/form" });
+  },
+  /** 已计入应得工资的报销：打开预填好的修改页 */
+  edit(e) {
+    const id = e.currentTarget.dataset.id;
+    if (!id || !this.data.admin) return;
+    wx.navigateTo({ url: "/pkg2/expenses/form?id=" + id });
+  },
+  askDelete(e) {
+    const row = this.data.v && this.data.v.details.find((d) => d.id === e.currentTarget.dataset.id);
+    if (!row || !row.canManage || this.data.busy) return;
+    this.setData({ confirm: row, error: "" });
+  },
+  cancelDelete() {
+    if (this.data.busy) return;
+    this.setData({ confirm: null, error: "" });
+  },
+  doDelete() {
+    const row = this.data.confirm;
+    if (!row || this.data.busy) return;
+    ui.run(
+      this,
+      () => ui.call("expenses.delete", { id: row.id, requestId: b2.requestId(), revision: row.revision }),
+      "已删除",
+    ).then((ok) => {
+      if (!ok) return;
+      this.setData({ confirm: null });
+      this.load();
+    });
   },
   pending() {
     wx.navigateTo({ url: "/pkg2/expenses/pending" });

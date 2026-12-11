@@ -1,8 +1,8 @@
 <privacy-popup />
 <view class="pg">
   <view class="eyebrow">报销记账</view>
-  <view class="h1">记一笔报销</view>
-  <view class="lead">{{admin ? '记下后直接入账（待报销或已报销）。' : '提交后由管理员确认入账，确认前不计入合账。'}}</view>
+  <view class="h1">{{editing ? '修改这笔报销' : '记一笔报销'}}</view>
+  <view class="lead">{{editing ? '内容已经填好。改完点保存，应得工资按新的金额重新算。' : (admin ? '记下后直接入账（未报销或已报销）。' : '提交后由管理员确认入账，确认前不计入合账。')}}</view>
   <view class="loading" wx:if="{{loading}}">正在打开…</view>
   <view class="card" wx:if="{{!loading}}">
     <view class="field">
@@ -54,7 +54,7 @@
     <view class="field" wx:if="{{admin}}">
       <view class="label">状态</view>
       <view class="seg">
-        <view class="it {{status === 'pending_reimburse' ? 'on' : ''}}" data-s="pending_reimburse" bindtap="onStatus">待报销</view>
+        <view class="it {{status === 'pending_reimburse' ? 'on' : ''}}" data-s="pending_reimburse" bindtap="onStatus">未报销</view>
         <view class="it {{status === 'reimbursed' ? 'on' : ''}}" data-s="reimbursed" bindtap="onStatus">已报销</view>
       </view>
     </view>
@@ -65,5 +65,5 @@
   </view>
   <view class="error" wx:if="{{error}}">{{error}}</view>
   <view class="note" wx:if="{{progress}}">{{progress}}</view>
-  <view class="btn {{busy ? 'dis' : ''}}" bindtap="save">{{busy ? '正在保存…' : admin ? '记下这笔报销' : '提交，等待确认'}}</view>
+  <view class="btn {{busy || loading ? 'dis' : ''}}" bindtap="save">{{busy ? '正在保存…' : editing ? '保存修改' : admin ? '记下这笔报销' : '提交，等待确认'}}</view>
 </view>

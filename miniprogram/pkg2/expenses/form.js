@@ -6,31 +6,58 @@ const draft = require("../../utils/draft");
 const DRAFT = "b2-expense-draft";
 Page({
   data: {
-    loading: true, error: "", busy: false, admin: false, progress: "",
+    loading: true, error: "", busy: false, admin: false, progress: "", editing: false,
     date: "", amount: "", categories: [], categoryIndex: -1, payers: [], payerIndex: 0,
     hasInvoice: false, note: "", status: "pending_reimburse", receiptsOn: false,
     files: [], kinds: [], kindIndex: 0, adding: false, newCat: "", minDate: "", today: "",
   },
-  onLoad() {
+  onLoad(q) {
     const today = b2.today();
     this.requestId = b2.requestId();
+    this.editId = q && q.id ? String(q.id) : "";
+    this.originalAmount = undefined;
+    this.prevReceipts = [];
     const kinds = b2.RECEIPT_KINDS.map((k) => ({ id: k, label: b2.RECEIPT_KIND_LABEL[k] }));
-    const draftData = draft.read(DRAFT) || {};
+    const editing = !!this.editId;
+    if (editing) wx.setNavigationBarTitle({ title: "修改这笔报销" });
+    const draftData = editing ? {} : draft.read(DRAFT) || {};
     this.setData({
-      today, minDate: b2.EXPENSE_START_DATE, kinds,
+      editing, today, minDate: b2.EXPENSE_START_DATE, kinds,
       date: draftData.date && draftData.date >= b2.EXPENSE_START_DATE ? draftData.date : today < b2.EXPENSE_START_DATE ? b2.EXPENSE_START_DATE : today,
       amount: draftData.amount || "", note: draftData.note || "", hasInvoice: !!draftData.hasInvoice,
     });
     this.draftCategory = draftData.categoryId || "";
-    Promise.all([ui.me(), ui.call("expenses.meta")])
-      .then(([me, meta]) => {
-        const categories = b2.selectableCategories(meta.categories);
+    const jobs = [ui.me(), ui.call("expenses.meta")];
+    if (editing) jobs.push(ui.call("expenses.get", { id: this.editId }));
+    Promise.all(jobs)
+      .then(([me, meta, row]) => {
+        let categories = b2.selectableCategories(meta.categories);
         const payers = [meta.owner, meta.partner];
-        this.setData({
-          loading: false, admin: me.admin, receiptsOn: !!meta.receiptsEnabled, categories,
-          categoryIndex: categories.findIndex((c) => c.id === this.draftCategory),
-          payers, payerIndex: me.uid && me.uid === meta.partner.uid ? 1 : 0,
-        });
+        let categoryId = this.draftCategory;
+        let payerIndex = me.uid && me.uid === meta.partner.uid ? 1 : 0;
+        const patch = { loading: false, admin: me.admin, receiptsOn: !!meta.receiptsEnabled, payers };
+        if (row) {
+          if (row.deletedAt) throw new Error("记录不存在");
+          this.revision = row.revision;
+          this.originalAmount = row.amount;
+          this.prevReceipts = row.receipts || [];
+          this.prevHasInvoice = !!row.hasInvoice;
+          if (!categories.some((c) => c.id === row.categoryId)) categories = categories.concat([{ id: row.categoryId, name: row.categoryName }]);
+          categoryId = row.categoryId;
+          const found = payers.findIndex((p) => p.uid === row.paidBy);
+          if (found >= 0) payerIndex = found;
+          Object.assign(patch, {
+            date: row.date < b2.EXPENSE_START_DATE ? b2.EXPENSE_START_DATE : row.date,
+            amount: b2.moneyInput(row.amount),
+            note: row.note || "",
+            hasInvoice: !!row.hasInvoice,
+            status: row.status === "reimbursed" ? "reimbursed" : "pending_reimburse",
+          });
+        }
+        patch.categories = categories;
+        patch.categoryIndex = categories.findIndex((c) => c.id === categoryId);
+        patch.payerIndex = payerIndex;
+        this.setData(patch);
       })
       .catch((e) => this.setData({ loading: false, error: e.message }));
   },
@@ -43,7 +70,7 @@ Page({
     this.saveDraft();
   },
   saveDraft() {
-    if (this.saved) return;
+    if (this.saved || this.editId) return;
     const d = this.data;
     const cat = d.categories[d.categoryIndex];
     draft.write(DRAFT, { date: d.date, amount: d.amount, note: d.note, hasInvoice: d.hasInvoice, categoryId: cat ? cat.id : "" });
@@ -97,11 +124,12 @@ Page({
     this.setData({ files: this.data.files.filter((x) => x.key !== key) });
   },
   save() {
+    if (this.data.loading) return;
     const d = this.data;
     const cat = d.categories[d.categoryIndex];
     let amount;
     try {
-      amount = b2.parseYuan(d.amount);
+      amount = b2.parseYuan(d.amount, this.originalAmount);
       if (amount <= 0) throw new Error("金额要大于 0");
     } catch (e) {
       return this.setData({ error: e.message });
@@ -120,27 +148,30 @@ Page({
       });
       return chain.then(() => {
         this.setData({ progress: "正在保存…" });
-        const receipts = d.files.map((f) => ({ fileID: f.uploaded.fileID, name: f.name.slice(0, 120), type: f.uploaded.type, size: f.uploaded.size, kind: f.kind }));
-        return ui.call("expenses.create", {
-          requestId: this.requestId,
-          expense: {
-            date: d.date,
-            amount,
-            categoryId: cat.id,
-            categoryName: cat.name,
-            paidBy: d.payers[d.payerIndex].uid,
-            hasInvoice: d.receiptsOn ? b2.deriveHasInvoice(receipts, false) : d.hasInvoice,
-            ...(receipts.length ? { receipts } : {}),
-            note: d.note,
-            status: d.admin ? d.status : "pending_confirm",
-          },
-        });
+        const uploaded = d.files.map((f) => ({ fileID: f.uploaded.fileID, name: f.name.slice(0, 120), type: f.uploaded.type, size: f.uploaded.size, kind: f.kind }));
+        const kept = this.prevReceipts || [];
+        const receipts = kept.concat(uploaded);
+        const expense = {
+          date: d.date,
+          amount,
+          categoryId: cat.id,
+          categoryName: cat.name,
+          paidBy: d.payers[d.payerIndex].uid,
+          hasInvoice: d.receiptsOn ? b2.deriveHasInvoice(receipts, this.prevHasInvoice || false) : d.hasInvoice,
+          ...(receipts.length && (uploaded.length || !this.editId) ? { receipts } : {}),
+          note: d.note,
+          status: d.admin ? d.status : "pending_confirm",
+        };
+        if (this.editId) {
+          return ui.call("expenses.update", { id: this.editId, requestId: this.requestId, revision: this.revision, expense });
+        }
+        return ui.call("expenses.create", { requestId: this.requestId, expense });
       });
-    }, d.admin ? "已记下" : "已提交").then((r) => {
+    }, this.editId ? "已保存" : d.admin ? "已记下" : "已提交").then((r) => {
       this.setData({ progress: "" });
       if (!r) return;
       this.saved = true;
-      draft.remove(DRAFT);
+      if (!this.editId) draft.remove(DRAFT);
       setTimeout(() => wx.navigateBack(), 600);
     });
   },

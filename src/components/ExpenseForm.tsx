@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CreditCard, FileText, Paperclip, ReceiptText, X } from "lucide-react";
 import type { Api } from "../domain/model";
-import type { ExpenseCategory, ExpenseMeta, ExpenseReceipt, ExpenseStatus, ReceiptKind } from "../domain/expenses";
+import type { Expense, ExpenseCategory, ExpenseMeta, ExpenseReceipt, ExpenseStatus, ReceiptKind } from "../domain/expenses";
 import {
   EXPENSE_START_DATE,
   formatCnDate,
@@ -13,7 +13,7 @@ import {
   deriveHasInvoice,
   receiptMime,
 } from "../domain/expenses";
-import { money, parseYuan } from "../domain/finance";
+import { money, moneyInput, parseYuan } from "../domain/finance";
 import { today } from "../domain/dates";
 import { useTeam } from "../lib/team-ui";
 import { checkReceiptFile, sizeLabel, uploadReceipts } from "../lib/receipt-upload";
@@ -40,10 +40,13 @@ const PREVIEWABLE = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export function ExpenseForm({
   api,
+  expenseId = "",
   onSaved,
   onBack,
 }: {
   api: Api;
+  /** 有值时是修改已计入的报销，没有则是新记一笔 */
+  expenseId?: string;
   onSaved: (text: string) => void;
   onBack: () => void;
 }) {
@@ -67,6 +70,9 @@ export function ExpenseForm({
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState<Expense | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const editing = Boolean(expenseId);
   const requestId = useRef(crypto.randomUUID());
   const filesRef = useRef(files);
   filesRef.current = files;
@@ -76,8 +82,41 @@ export function ExpenseForm({
     },
     [],
   );
+  useEffect(() => {
+    if (!expenseId) return;
+    let active = true;
+    setLoaded(null);
+    setLoadError("");
+    api
+      .call<Expense>("expenses.get", { id: expenseId })
+      .then((row) => {
+        if (!active) return;
+        if (row.deletedAt) {
+          setLoadError("记录不存在");
+          return;
+        }
+        setDate(row.date < EXPENSE_START_DATE ? EXPENSE_START_DATE : row.date);
+        setAmount(moneyInput(row.amount));
+        setCategoryId(row.categoryId);
+        setPaidBy(row.paidBy);
+        setHasInvoice(row.hasInvoice);
+        setStatus(row.status === "reimbursed" || row.status === "pending_reimburse" ? row.status : "pending_reimburse");
+        setNote(row.note || "");
+        setLoaded(row);
+      })
+      .catch((e) => {
+        if (active) setLoadError(message(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, expenseId]);
   const receiptsEnabled = !!meta?.receiptsEnabled;
-  const categories = cats || meta?.categories || [];
+  const baseCats = cats || meta?.categories || [];
+  const categories =
+    loaded && !baseCats.some((c) => c.id === loaded.categoryId)
+      ? [...baseCats, { id: loaded.categoryId, name: loaded.categoryName, createdAt: loaded.createdAt }]
+      : baseCats;
   const owner = meta?.owner || { uid: me.ownerUid || me.uid, name: OWNER_LABEL };
   const partner = meta?.partner || { uid: "", name: PARTNER_LABEL };
   const defaultPayer = me.uid === partner.uid ? partner.uid : owner.uid;
@@ -90,9 +129,6 @@ export function ExpenseForm({
       return 0;
     }
   }, [amount]);
-  const invoiceNow = receiptsEnabled
-    ? deriveHasInvoice(files.map((f) => ({ kind: f.kind }) as ExpenseReceipt), false)
-    : hasInvoice;
   function pick(kind: ReceiptKind, list: FileList | null) {
     if (!list?.length) return;
     setFileError("");
@@ -148,8 +184,8 @@ export function ExpenseForm({
     setError("");
     setBusy(true);
     try {
-      const value = parseYuan(amount);
-      let receipts: ExpenseReceipt[] = [];
+      const value = parseYuan(amount, loaded?.amount);
+      let uploaded: ExpenseReceipt[] = [];
       if (receiptsEnabled && files.length) {
         const todo = files.filter((f) => !f.uploaded);
         if (todo.length) {
@@ -158,27 +194,38 @@ export function ExpenseForm({
           const byKey = new Map(todo.map((f, i) => [f.key, done[i]]));
           const merged = files.map((f) => (byKey.has(f.key) ? { ...f, uploaded: byKey.get(f.key) } : f));
           setFiles(merged);
-          receipts = merged.map((f) => ({ ...f.uploaded!, kind: f.kind }));
+          uploaded = merged.map((f) => ({ ...f.uploaded!, kind: f.kind }));
         } else {
-          receipts = files.map((f) => ({ ...f.uploaded!, kind: f.kind }));
+          uploaded = files.map((f) => ({ ...f.uploaded!, kind: f.kind }));
         }
         setProgress("正在保存…");
       }
-      await api.call("expenses.create", {
-        requestId: requestId.current,
-        expense: {
-          date,
-          amount: value,
-          categoryId,
-          categoryName: cat?.name || "",
-          paidBy: payer,
-          hasInvoice: receiptsEnabled ? deriveHasInvoice(receipts, false) : hasInvoice,
-          ...(receipts.length ? { receipts } : {}),
-          note,
-          status: me.role === "admin" ? status : "pending_confirm",
-        },
-      });
-      onSaved(me.role === "admin" ? "已记下这笔报销" : "已提交，等待确认入账");
+      const kept = loaded?.receipts || [];
+      const receipts = [...kept, ...uploaded];
+      const invoice = receiptsEnabled ? deriveHasInvoice(receipts, loaded?.hasInvoice ?? false) : hasInvoice;
+      const expense = {
+        date,
+        amount: value,
+        categoryId,
+        categoryName: cat?.name || loaded?.categoryName || "",
+        paidBy: payer,
+        hasInvoice: invoice,
+        ...(receipts.length && (uploaded.length || !editing) ? { receipts } : {}),
+        note,
+        status: me.role === "admin" ? status : "pending_confirm",
+      };
+      if (editing && loaded) {
+        await api.call("expenses.update", {
+          id: expenseId,
+          requestId: requestId.current,
+          revision: loaded.revision,
+          expense,
+        });
+        onSaved("已保存修改");
+      } else {
+        await api.call("expenses.create", { requestId: requestId.current, expense });
+        onSaved(me.role === "admin" ? "已记下这笔报销" : "已提交，等待确认入账");
+      }
     } catch (e) {
       setError(message(e));
     } finally {
@@ -187,9 +234,13 @@ export function ExpenseForm({
     }
   }
   const payerName = payer === partner.uid ? partner.name : owner.name;
-  const statusLabel = me.role === "admin" ? (status === "reimbursed" ? "已报销" : "待报销") : "待确认";
+  const statusLabel = me.role === "admin" ? (status === "reimbursed" ? "已报销" : "未报销") : "待确认";
+  const invoiceNow = receiptsEnabled
+    ? deriveHasInvoice([...(loaded?.receipts || []), ...files.map((f) => ({ kind: f.kind }) as ExpenseReceipt)], loaded?.hasInvoice ?? false)
+    : hasInvoice;
   if (metaError) return <ErrorNote>{metaError}</ErrorNote>;
-  if (loading && !meta) return <p className="subtle">正在打开…</p>;
+  if (loadError) return <ErrorNote>{loadError}</ErrorNote>;
+  if ((loading && !meta) || (editing && !loaded)) return <p className="subtle">正在打开…</p>;
   return (
     <div className="exp-form">
       <div className="page-heading">
@@ -198,8 +249,10 @@ export function ExpenseForm({
             <ArrowLeft size={15} />
             返回报销记账
           </button>
-          <h1>记一笔报销</h1>
-          <p className="subtle exp-form-lead">从报销记账进入。进货成本从销售记录带出，不必重复记。</p>
+          <h1>{editing ? "修改这笔报销" : "记一笔报销"}</h1>
+          <p className="subtle exp-form-lead">
+            {editing ? "内容已经填好。改完点保存，应得工资按新的金额重新算。" : "从报销记账进入。进货成本从销售记录带出，不必重复记。"}
+          </p>
         </div>
       </div>
       <form
@@ -281,7 +334,7 @@ export function ExpenseForm({
               <div>
                 <label>状态</label>
                 <div className="exp-chips exp-pair-chips" role="group" aria-label="状态">
-                  <button type="button" className={status === "pending_reimburse" ? "selected" : ""} aria-pressed={status === "pending_reimburse"} onClick={() => setStatus("pending_reimburse")}>待报销</button>
+                  <button type="button" className={status === "pending_reimburse" ? "selected" : ""} aria-pressed={status === "pending_reimburse"} onClick={() => setStatus("pending_reimburse")}>未报销</button>
                   <button type="button" className={status === "reimbursed" ? "selected" : ""} aria-pressed={status === "reimbursed"} onClick={() => setStatus("reimbursed")}>已报销</button>
                 </div>
               </div>
@@ -375,7 +428,7 @@ export function ExpenseForm({
             )}
             {error && <ErrorNote>{error}</ErrorNote>}
             <button className="exp-submit" disabled={busy || !categoryId}>
-              {busy ? progress || "正在保存…" : "记下来"}
+              {busy ? progress || "正在保存…" : editing ? "保存修改" : "记下来"}
             </button>
           </section>
         </aside>

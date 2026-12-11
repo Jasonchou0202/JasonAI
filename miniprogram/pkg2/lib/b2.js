@@ -99,6 +99,7 @@ __export(index_exports, {
   membersView: () => membersView,
   mergeCandidates: () => mergeCandidates,
   money: () => money,
+  moneyInput: () => moneyInput,
   monthLabel: () => monthLabel,
   mutationStorageKey: () => mutationStorageKey,
   parseInvoiceAmount: () => parseInvoiceAmount,
@@ -887,6 +888,8 @@ function expensesView(data, admin, month) {
         statusText: reimburseLabel(r.status),
         /** 审批通过的才能在 未报销 / 已报销 间切换（管理员） */
         statusEditable: admin && (r.status === "pending_reimburse" || r.status === "reimbursed"),
+        /** 已审批、计入应得工资的，管理员可以修改和删除；待确认、已驳回不行，成员也不行 */
+        canManage: admin && (r.status === "pending_reimburse" || r.status === "reimbursed"),
         note: r.note || "",
         renewText: r.renew ? `已设提醒 · ${Number(r.renew.date.slice(5, 7))}月${Number(r.renew.date.slice(8, 10))}日` : "",
         renewable: !r.renew && r.status !== "rejected",
