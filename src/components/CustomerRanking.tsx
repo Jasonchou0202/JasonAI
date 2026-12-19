@@ -16,6 +16,7 @@ import { Empty, ErrorNote, Loading, Money } from "./ui";
 import { TIERS, TIER_RULES, tierCounts, tierOf, NEW_RULE_TEXT, type Tier } from "../domain/insights";
 import { QuadrantBlocks, TierBadge, useInsights } from "../lib/insights-ui";
 import "../customer.css";
+import "../repurchase.css";
 import { ZhDateHint } from "../lib/members-ui";
 
 const PERIOD_TABS: { type: RankPeriodType; label: string }[] = [
@@ -41,6 +42,7 @@ export function CustomerRanking({
   onCustomer,
   allProfit,
   onAllProfit,
+  onOpenRepurchase,
 }: {
   api: Api;
   version: number;
@@ -48,6 +50,7 @@ export function CustomerRanking({
   /** 生意概览传入：全部销售的累计利润，显示在标题右侧 */
   allProfit?: number;
   onAllProfit?: () => void;
+  onOpenRepurchase?: () => void;
 }) {
   const [period, setPeriod] = useState<RankPeriod>({ type: "all" });
   const [expanded, setExpanded] = useState(false);
@@ -115,17 +118,28 @@ export function CustomerRanking({
           </h2>
           <p>全部客户按利润排行，支持全部 / 月 / 季 / 半年 / 年</p>
         </div>
-        {allProfit !== undefined && (
-          <button
-            className="customer-all-profit"
-            onClick={onAllProfit}
-            aria-label={`累计利润 ${money(allProfit)} 元，查看全部明细`}
-          >
-            <span>累计利润</span>
-            <strong>¥{money(allProfit)}</strong>
-            <ChevronRight size={15} aria-hidden="true" />
-          </button>
-        )}
+        <div className="customer-heading-actions">
+          {onOpenRepurchase && (
+            <button
+              type="button"
+              className="repurchase-jump"
+              onClick={onOpenRepurchase}
+            >
+              查看复购分析 →
+            </button>
+          )}
+          {allProfit !== undefined && (
+            <button
+              className="customer-all-profit"
+              onClick={onAllProfit}
+              aria-label={`累计利润 ${money(allProfit)} 元，查看全部明细`}
+            >
+              <span>累计利润</span>
+              <strong>¥{money(allProfit)}</strong>
+              <ChevronRight size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
       <div className="customer-pad">
         <div className="ranking-controls">
