@@ -36,6 +36,7 @@ export function Dashboard({
   onCustomer,
   expensesEnabled = false,
   onOpenExpenses,
+  onOpenRepurchase,
 }: {
   api: Api;
   version: number;
@@ -45,6 +46,7 @@ export function Dashboard({
   onCustomer: (id: string, month: string) => void;
   expensesEnabled?: boolean;
   onOpenExpenses?: () => void;
+  onOpenRepurchase?: () => void;
 }) {
   const { data, error, loading } = useQuery<Data>(
     api,
@@ -296,6 +298,7 @@ export function Dashboard({
         onCustomer={onCustomer}
         allProfit={data.all.profit}
         onAllProfit={() => onFilter({})}
+        onOpenRepurchase={onOpenRepurchase}
       />
       <QuadrantMatrix api={api} />
       <div className="monthly-charts">

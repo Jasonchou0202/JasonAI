@@ -15,6 +15,7 @@ import {
   Sparkles,
   RefreshCw,
   CalendarDays,
+  Repeat,
   ArrowUpRight,
   ChevronDown,
   UserPlus,
@@ -53,6 +54,7 @@ const loadCustomer = () => import("./components/CustomerDetails");
 const loadContentEntry = () => import("./components/ContentEntry");
 const loadTeam = () => import("./components/Members");
 const loadAudit = () => import("./components/AuditLog");
+const loadRepurchase = () => import("./components/RepurchaseAnalysis");
 const loadExpenses = () => import("./components/ExpensesPage");
 const loadExpenseForm = () => import("./components/ExpenseForm");
 const loadExpensePending = () => import("./components/ExpensePending");
@@ -71,6 +73,9 @@ const CustomerDetails = lazy(() =>
 const ContentEntry = lazy(() =>
   loadContentEntry().then((m) => ({ default: m.ContentEntry })),
 );
+const RepurchaseAnalysis = lazy(() =>
+  loadRepurchase().then((m) => ({ default: m.RepurchaseAnalysis })),
+);
 const ExpensesPage = lazy(() =>
   loadExpenses().then((m) => ({ default: m.ExpensesPage })),
 );
@@ -84,6 +89,7 @@ type Page =
   | "dashboard"
   | "entry"
   | "details"
+  | "repurchase"
   | "settings"
   | "calendar"
   | "customer"
@@ -128,6 +134,7 @@ function SalesLinks({
     ...(me.expensesEnabled ? [{ id: "expenses" as Page, label: "报销记账", icon: Wallet }] : []),
     ...(me.invoiceEnabled ? [{ id: "invoices" as Page, label: "开票", icon: FileCheck2 }] : []),
     { id: "details", label: "销售明细", icon: ReceiptText },
+    { id: "repurchase", label: "复购分析", icon: Repeat },
     { id: "calendar", label: "客户日程", icon: CalendarDays },
     ...(admin ? [{ id: "settings" as Page, label: "账本设置", icon: SettingsIcon }] : []),
     ...(admin && me.membersEnabled ? [{ id: "members" as Page, label: "成员管理", icon: Users }] : []),
@@ -234,6 +241,7 @@ function readRoute(): Page {
   return [
     "entry",
     "details",
+    "repurchase",
     "settings",
     "calendar",
     "customer",
@@ -363,6 +371,7 @@ export default function App() {
     const run = () => {
       void loadCalendar().catch(() => {});
       void loadCustomer().catch(() => {});
+      void loadRepurchase().catch(() => {});
       void loadSettings().catch(() => {});
       void loadContentEntry().catch(() => {});
     };
@@ -717,6 +726,7 @@ export default function App() {
                   dashboard: "生意看板",
                   entry: edit ? "编辑销售" : "记一笔",
                   details: filters.deleted && knownMe.scheduleOwnerEnabled ? "销售回收站" : "销售明细",
+                  repurchase: "复购分析",
                   settings: "账本设置",
                   calendar: "客户日程",
                   customer: "客户详情",
@@ -843,6 +853,7 @@ export default function App() {
                   onCustomer={customer}
                   expensesEnabled={!!knownMe.expensesEnabled}
                   onOpenExpenses={() => go("expenses")}
+                  onOpenRepurchase={() => go("repurchase")}
                   onFilter={(f) => {
                     setFilters(f);
                     go("details", filterQuery(f));
@@ -868,6 +879,13 @@ export default function App() {
                       go("dashboard");
                     }
                   }}
+                />
+              )}
+              {page === "repurchase" && (
+                <RepurchaseAnalysis
+                  api={api}
+                  version={version}
+                  onCustomer={customer}
                 />
               )}
               {page === "details" && (

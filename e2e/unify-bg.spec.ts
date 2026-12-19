@@ -44,6 +44,7 @@ for (const [label, size] of [
     ["日程页", "./#/calendar", ".customer-calendar-grid"],
     ["账本设置", "./#/settings", "main h1"],
     ["销售明细", "./#/details", "main h1"],
+    ["复购分析", "./#/repurchase", "main h1"],
   ] as const) {
     test(`${name}：奶油底 + 白卡，没有粉/灰/第二种米色大块底（${label}）`, async ({
       page,
