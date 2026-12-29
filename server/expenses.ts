@@ -529,7 +529,7 @@ export async function executeExpenses(
         data: {
           today,
           items: decades,
-          // 工资卡：当前十天应得工资 / 结余 / 需补发款 / 本月累计 / 本年度累计
+          // 工资卡：当前半月应得工资 / 结余 / 需补发款 / 本月累计 / 本年度累计
           wages: wageBoard(today, activeSales, expenses, people, payerEnabled),
           sample: false,
         },

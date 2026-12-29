@@ -13,6 +13,7 @@ import {
   RECEIPT_KINDS,
   RECEIPT_KIND_LABEL,
   RECEIPT_MAX_FILES,
+  decadeSplitTitle,
   deriveHasInvoice,
   formatCnDate,
   receiptMime,
@@ -107,7 +108,7 @@ function decadeView(row: DecadeSettlement) {
       { k: "报销成本", v: n(row.expense), sub: "" },
       { k: "总成本", v: n(row.totalCost), sub: "" },
     ],
-    splitTitle: row.sharesOpen ? "六四分账" : `分账 · ${SPLIT_FROM}前不分成`,
+    splitTitle: decadeSplitTitle(row),
     ownerLine: `${row.owner.name} ${shareLabel(row.owner.share)}`,
     ownerAmount: n(row.owner.amount),
     partnerLine: `${row.partner.name} ${shareLabel(row.partner.share)}`,
@@ -139,7 +140,7 @@ export function expensesView(data: SettlementPayload, admin: boolean, month: str
   const pending = data.details.filter((d) => d.status === "pending_confirm");
   return {
     title: monthLabel(month),
-    lead: `十天合账。${SPLIT_FROM}起按${data.people.owner.name} 60%、${data.people.partner.name} 40% 分；之前${data.people.partner.name}为 0。`,
+    lead: `半月合账。${SPLIT_FROM}起按${data.people.owner.name} 60%、${data.people.partner.name} 40% 分；之前${data.people.partner.name}为 0。`,
     decades: data.decades.map((d) => decadeView(d)),
     detailLead: `已审批 ${booked.length} 笔，合计 ${yuan(booked.reduce((n, r) => n + r.amount, 0))}（计入应得工资）。${pending.length ? `待确认 ${pending.length} 笔尚未审批，不计入合账和工资。` : ""}${admin && booked.length ? "点报销状态可改：未报销 / 已报销。" : ""}`,
     pendingCount: admin ? pending.length : 0,
@@ -438,8 +439,7 @@ export function matrixView(t: Record<Quadrant, { count: number; revenue: number;
   return GRID.map((q) => ({ q, label: QUADRANT_INFO[q].label, color: QUADRANT_INFO[q].color, on: t[q].count > 0, count: `${t[q].count} 笔`, revenue: `销售额 ${yuan(t[q].revenue)}`, profit: `纯利 ${yuan(t[q].profit)}` }));
 }
 export function decadeShareTitle(row: DecadeSettlement) {
-  const m = Number(row.decade.from.slice(5, 7));
-  return row.decade.index === 0 ? `${m}月 1–10 日` : row.decade.index === 1 ? `${m}月 11–20 日` : `${m}月 21–月末`;
+  return row.decade.label;
 }
 export function decadeSharesView(items: DecadeSettlement[]) {
   return items.map((row) => {
@@ -454,7 +454,7 @@ export function decadeSharesView(items: DecadeSettlement[]) {
       partnerLine: `${row.partner.name} ${shareLabel(row.partner.share)}`,
       partner: upcoming ? "—" : yuan(row.partner.amount),
       advance: !row.sharesOpen && !upcoming && row.partner.advance > 0 ? { line: `另退${row.partner.name}垫付的报销`, v: yuan(row.partner.advance) } : null,
-      wait: row.sharesOpen ? "" : `${formatCnDate(PROFIT_SHARE_START_DATE)}前不分成`,
+      wait: row.owner.share < 0 ? `${formatCnDate(PROFIT_SHARE_START_DATE)}前后分开计算` : row.sharesOpen ? "" : `${formatCnDate(PROFIT_SHARE_START_DATE)}前不分成`,
     };
   });
 }
@@ -484,13 +484,13 @@ export function wageBoardView(b: WageBoard | null | undefined) {
     decadeChip: `本阶段 ${range} 利润 ${signedYuan(b.decadeProfit)}`,
     highlights: people.map((p) => ({ uid: p.uid, label: `${p.name} · 本阶段应得工资`, v: signedYuan(p.wage) })),
     title: `本阶段工资结算 · ${b.decade.label}`,
-    sub: `${b.owner.name} ${Math.round(b.owner.share * 100)}% · ${b.partner.name} ${Math.round(b.partner.share * 100)}% · 报销只算管理员审批通过的`,
+    sub: `${b.owner.share < 0 ? `${formatCnDate(PROFIT_SHARE_START_DATE)}前后分开计算` : `${b.owner.name} ${shareLabel(b.owner.share)} · ${b.partner.name} ${shareLabel(b.partner.share)}`} · 报销只算管理员审批通过的`,
     cards: [
-      card("wage", "当前十天应得工资", `${range} · 利润四六分成 + 本人已审批报销`, (p) => ({ v: signedYuan(p.wage) })),
+      card("wage", "当前半月应得工资", `${range} · 利润四六分成 + 本人已审批报销`, (p) => ({ v: signedYuan(p.wage) })),
       card("balance", "每人结余", `${range} · 本人收款 − 本人进货成本`, (p) => ({ v: signedYuan(p.balance) })),
       card("due", "本阶段需补发款", "应得工资 − 结余；负数＝需退回", (p) => wageDueText(p.due)),
-      card("month", "本月累计所得工资", `${Number(b.decade.month.slice(5))} 月各十天应得工资之和`, (p) => ({ v: signedYuan(p.month) })),
-      card("year", "本年度累计所得工资", `${b.yearFrom.slice(0, 4)} 年 ${Number(b.yearFrom.slice(5))} 月起各十天应得工资之和`, (p) => ({ v: signedYuan(p.year) })),
+      card("month", "本月累计所得工资", `${Number(b.decade.month.slice(5))} 月各半月应得工资之和`, (p) => ({ v: signedYuan(p.month) })),
+      card("year", "本年度累计所得工资", `${b.yearFrom.slice(0, 4)} 年 ${Number(b.yearFrom.slice(5))} 月起各半月应得工资之和`, (p) => ({ v: signedYuan(p.year) })),
     ],
   };
 }

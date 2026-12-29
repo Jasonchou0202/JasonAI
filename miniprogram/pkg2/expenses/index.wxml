@@ -1,6 +1,6 @@
 <view class="pg">
   <view class="eyebrow">报销记账</view>
-  <view class="h1">十天合账</view>
+  <view class="h1">半月合账</view>
   <view class="lead" wx:if="{{v}}">{{v.lead}}</view>
   <view class="month-nav">
     <view class="arrow" bindtap="prev">‹</view>

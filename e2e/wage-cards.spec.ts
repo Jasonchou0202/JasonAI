@@ -23,7 +23,8 @@ test.describe("看板工资卡 / 报销状态可选", () => {
     await expect(page.locator(".wage-hl > div")).toHaveCount(2);
     const cards = page.locator(".wage-card");
     await expect(cards).toHaveCount(5);
-    await expect(cards.locator("h3")).toHaveText(["当前十天应得工资", "每人结余", "本阶段需补发款", "本月累计所得工资", "本年度累计所得工资"]);
+    await expect(cards.locator("h3")).toHaveText(["当前半月应得工资", "每人结余", "本阶段需补发款", "本月累计所得工资", "本年度累计所得工资"]);
+    await expect(page.getByText("各半月应得工资之和").first()).toBeVisible();
     const sizes = await cards.evaluateAll((els) => els.map((e) => [Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]));
     expect(new Set(sizes.map((s) => s.join("x"))).size).toBe(1);
     const colors = await cards.locator("h3").evaluateAll((els) => els.map((e) => getComputedStyle(e).color));
@@ -39,6 +40,10 @@ test.describe("看板工资卡 / 报销状态可选", () => {
     await page.goto("?expense-preview=reset#/expenses");
     await expect(page.getByRole("heading", { name: "报销记账" })).toBeVisible();
     await openNovember2026(page);
+    await expect(page.locator(".exp-lead-full")).toContainText("半月合账");
+    await expect(page.getByRole("heading", { name: "1–15 日" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "16–月末" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "1–10 日" })).toHaveCount(0);
     await expect(page.getByText("本段垫付")).toHaveCount(0);
     await expect(page.getByText("已出账合计")).toHaveCount(0);
     await expect(page.getByText("利润对照")).toHaveCount(0);

@@ -99,8 +99,9 @@ describe("报销记账（开关开）", () => {
 
     const before = await call(OWNER, "expenses.settlement", { month: "2026-11" });
     expect(before.data.pendingCount).toBe(1);
-    expect(before.data.decades[0].expense).toBe(0);
-    expect(before.data.decades[1].expense).toBe(60_000);
+    expect(before.data.decades).toHaveLength(2);
+    expect(before.data.decades[0].expense).toBe(60_000);
+    expect(before.data.decades[1].expense).toBe(0);
 
     expect(await call(ZHOU, "expenses.confirm", { id: "e-zhou", requestId: "c1", revision: 1 })).toMatchObject({
       ok: false, code: "ADMIN_ONLY",
@@ -109,7 +110,7 @@ describe("报销记账（开关开）", () => {
     expect(ok.data.status).toBe("pending_reimburse");
     const after = await call(OWNER, "expenses.settlement", { month: "2026-11" });
     expect(after.data.pendingCount).toBe(0);
-    expect(after.data.decades[1].expense).toBe(80_000);
+    expect(after.data.decades[0].expense).toBe(80_000);
 
     const pending = await call(ZHOU, "expenses.create", {
       requestId: "e-rej",
@@ -117,7 +118,7 @@ describe("报销记账（开关开）", () => {
     });
     await call(OWNER, "expenses.reject", { id: "e-rej", requestId: "r1", revision: pending.data.revision });
     const settled = await call(OWNER, "expenses.settlement", { month: "2026-11" });
-    expect(settled.data.decades[1].expense).toBe(80_000);
+    expect(settled.data.decades[0].expense).toBe(80_000);
     expect(settled.data.details.find((d: { id: string }) => d.id === "e-rej").status).toBe("rejected");
   });
 

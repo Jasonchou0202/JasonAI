@@ -16,6 +16,7 @@ import {
   countsAsExpense,
   countsInProfitShare,
   decadeSharesOpen,
+  decadeShareRates,
   EXPENSE_START_DATE,
   EXPENSE_START_TOO_EARLY,
   PROFIT_SHARE_HINT,
@@ -100,37 +101,62 @@ const EXPENSES: Expense[] = [
   exp("p2", "2026-11-14", 120, "demo-zhou", "pending_confirm", "交通"),
 ];
 
-describe("十天分段", () => {
-  it("11 月分成 1–10 / 11–20 / 21–30", () => {
+describe("半月分段", () => {
+  it("11 月分成 1–15 / 16–30", () => {
     const d = decadesOf("2026-11");
-    expect(d.map((x) => [x.from, x.to, x.shortLabel])).toEqual([
-      ["2026-11-01", "2026-11-10", "1–10 日"],
-      ["2026-11-11", "2026-11-20", "11–20 日"],
-      ["2026-11-21", "2026-11-30", "21–月末"],
+    expect(d.map((x) => [x.from, x.to, x.label, x.shortLabel])).toEqual([
+      ["2026-11-01", "2026-11-15", "11月 1–15 日", "1–15 日"],
+      ["2026-11-16", "2026-11-30", "11月 16–30 日", "16–月末"],
     ]);
   });
-  it("2 月按实际天数到月末", () => {
-    const d = decadesOf("2026-02");
-    expect(d[2].to).toBe("2026-02-28");
+  it("15 日属上半月，16 日属下半月", () => {
+    expect(decadeOf("2026-11-15")).toMatchObject({ index: 0, from: "2026-11-01", to: "2026-11-15" });
+    expect(decadeOf("2026-11-16")).toMatchObject({ index: 1, from: "2026-11-16", to: "2026-11-30" });
+    expect(decadePhase(decadeOf("2026-11-15"), "2026-11-15")).toBe("current");
+    expect(decadePhase(decadeOf("2026-11-15"), "2026-11-16")).toBe("closed");
+    expect(decadePhase(decadeOf("2026-11-16"), "2026-11-16")).toBe("current");
+  });
+  it("月末按实际天数：平年 2 月 28、闰年 2 月 29、小月 30、大月 31", () => {
+    expect(decadesOf("2026-02")[1]).toMatchObject({ from: "2026-02-16", to: "2026-02-28", label: "2月 16–28 日" });
+    expect(decadesOf("2028-02")[1]).toMatchObject({ from: "2028-02-16", to: "2028-02-29", label: "2月 16–29 日" });
+    expect(decadesOf("2026-04")[1]).toMatchObject({ from: "2026-04-16", to: "2026-04-30", label: "4月 16–30 日" });
+    expect(decadesOf("2026-12")[1]).toMatchObject({ from: "2026-12-16", to: "2026-12-31", label: "12月 16–31 日" });
+    expect(decadeOf("2026-02-28").index).toBe(1);
+    expect(decadeOf("2028-02-29").index).toBe(1);
+    expect(decadeOf("2026-04-30").index).toBe(1);
+    expect(decadeOf("2026-12-31").index).toBe(1);
+    expect(decadeOf("2026-02-15").index).toBe(0);
+    expect(decadeOf("2026-12-15").index).toBe(0);
   });
   it("按日落入对应段", () => {
     expect(decadeOf("2026-11-01").index).toBe(0);
-    expect(decadeOf("2026-11-10").index).toBe(0);
-    expect(decadeOf("2026-11-11").index).toBe(1);
-    expect(decadeOf("2026-11-20").index).toBe(1);
-    expect(decadeOf("2026-11-21").index).toBe(2);
-    expect(decadeOf("2026-11-30").index).toBe(2);
+    expect(decadeOf("2026-11-15").index).toBe(0);
+    expect(decadeOf("2026-11-16").index).toBe(1);
+    expect(decadeOf("2026-11-30").index).toBe(1);
   });
-  it("11 月 14 日：当前 11–20，后两段 21–月末、12 月 1–10", () => {
+  it("11 月 14 日：当前上半月，后两段下半月、12 月上半月", () => {
     const u = upcomingDecades("2026-11-14");
     expect(u.map((d) => `${d.from}:${d.to}`)).toEqual([
-      "2026-11-11:2026-11-20",
-      "2026-11-21:2026-11-30",
-      "2026-12-01:2026-12-10",
+      "2026-11-01:2026-11-15",
+      "2026-11-16:2026-11-30",
+      "2026-12-01:2026-12-15",
     ]);
     expect(decadePhase(u[0], "2026-11-14")).toBe("current");
     expect(decadePhase(u[1], "2026-11-14")).toBe("upcoming");
     expect(decadePhase(u[2], "2026-11-14")).toBe("upcoming");
+  });
+  it("15 日与 16 日的销售分别计入上下半月，月利润仍是两段之和", () => {
+    const sales = [
+      sale("d15", "2026-12-15", 1000, 100, "demo"),
+      sale("d16", "2026-12-16", 2000, 200, "demo"),
+      sale("d31", "2026-12-31", 3000, 300, "demo"),
+    ];
+    const month = settleMonth("2026-12", "2026-12-31", sales, [], PEOPLE, false);
+    expect(month.decades).toHaveLength(2);
+    expect(month.decades[0].revenue).toBe(yuan(1000));
+    expect(month.decades[1].revenue).toBe(yuan(5000));
+    expect(month.posted.profit).toBe(yuan(900 + 1800 + 2700));
+    expect(month.posted.profit).toBe(month.decades[0].profit + month.decades[1].profit);
   });
 });
 
@@ -139,54 +165,42 @@ describe("示例账合账（对齐示意图）", () => {
     expect(splitProfit(yuan(7200))).toEqual({ owner: yuan(4320), partner: yuan(2880) });
     expect(splitProfit(yuan(10800))).toEqual({ owner: yuan(6480), partner: yuan(4320) });
   });
-  it("1–10 已出账：分成未开始，起算日前的报销不进合账；利润全归章鱼哥，周诗懿为 0", () => {
-    const row = settleDecade(decadeOf("2026-11-03"), TODAY, SALES, EXPENSES, PEOPLE, false);
-    expect(row.phase).toBe("closed");
-    expect(row.sharesOpen).toBe(false);
-    expect(row.revenue).toBe(yuan(12000));
-    expect(row.cost).toBe(yuan(4000));
-    expect(row.expense).toBe(0);
-    expect(row.profit).toBe(yuan(8000));
-    expect(row.owner.share).toBe(1);
-    expect(row.partner.share).toBe(0);
-    expect(row.owner.amount).toBe(yuan(8000));
-    expect(row.partner.amount).toBe(0);
-    expect(row.owner.advance).toBe(0);
-    expect(row.partner.advance).toBe(0);
-    expect(row.partnerReceive).toBe(0);
-  });
-  it("11–20 进行中：11-14 起的已入账报销计入合账，待确认与更早的不进；周诗懿为 0", () => {
+  it("上半月进行中：示例销售都在 15 日前；11-14 起之前的报销不进合账；利润全归章鱼哥，周诗懿为 0", () => {
     const row = settleDecade(decadeOf("2026-11-14"), TODAY, SALES, EXPENSES, PEOPLE, false);
     expect(row.phase).toBe("current");
     expect(row.sharesOpen).toBe(false);
-    expect(row.revenue).toBe(yuan(18000));
-    expect(row.cost).toBe(yuan(6000));
-    expect(row.expense).toBe(yuan(800));
-    expect(row.profit).toBe(yuan(11200));
-    expect(row.owner.amount).toBe(yuan(11200));
+    expect(row.revenue).toBe(yuan(30000));
+    expect(row.cost).toBe(yuan(10000));
+    expect(row.expense).toBe(0);
+    expect(row.profit).toBe(yuan(20000));
+    expect(row.owner.share).toBe(1);
+    expect(row.partner.share).toBe(0);
+    expect(row.owner.amount).toBe(yuan(20000));
     expect(row.partner.amount).toBe(0);
     expect(row.partnerReceive).toBe(0);
   });
-  it("21–月末待出账：金额为 0，不做结算，但已进入分成窗口", () => {
+  it("下半月待出账：金额为 0，不做结算，但已进入分成窗口且比例按起算日前后分开", () => {
     const row = settleDecade(decadeOf("2026-11-25"), TODAY, SALES, EXPENSES, PEOPLE, false);
     expect(row.phase).toBe("upcoming");
     expect(row.sharesOpen).toBe(true);
+    expect(row.owner.share).toBe(-1);
+    expect(row.partner.share).toBe(-1);
     expect(row.revenue).toBe(0);
     expect(row.profit).toBe(0);
     expect(row.partnerReceive).toBe(0);
   });
-  it("11/1–11/20 已出账合计：照常合计利润，章鱼哥 100%、周诗懿 0；待确认只计起算日及之后", () => {
+  it("11 月 14 日已出账合计只含上半月：利润全归章鱼哥；待确认只计起算日及之后", () => {
     const month = settleMonth("2026-11", TODAY, SALES, EXPENSES, PEOPLE, false);
+    expect(month.decades).toHaveLength(2);
     expect(month.pendingCount).toBe(1);
     expect(month.posted.sharesOpen).toBe(false);
     expect(month.posted.revenue).toBe(yuan(30000));
-    expect(month.posted.profit).toBe(yuan(19200));
+    expect(month.posted.profit).toBe(yuan(20000));
     expect(month.posted.salesProfit).toBe(yuan(20000));
     expect(month.posted.owner.share).toBe(1);
     expect(month.posted.partner.share).toBe(0);
-    expect(month.posted.owner.amount).toBe(yuan(19200));
+    expect(month.posted.owner.amount).toBe(yuan(20000));
     expect(month.posted.partner.amount).toBe(0);
-    expect(month.posted.partner.advance).toBe(0);
     expect(month.posted.partnerReceive).toBe(0);
   });
   it("已驳回、回收站里的报销不进合账", () => {
@@ -195,7 +209,7 @@ describe("示例账合账（对齐示意图）", () => {
       { ...exp("r1", "2026-11-16", 9000, "demo", "rejected"), note: "驳回" },
       { ...exp("d1", "2026-11-16", 8000, "demo", "reimbursed"), deletedAt: "2026-11-16T00:00:00.000Z" },
     ];
-    const row = settleDecade(decadeOf("2026-11-14"), TODAY, SALES, extra, PEOPLE, false);
+    const row = settleDecade(decadeOf("2026-11-16"), "2026-11-22", SALES, extra, PEOPLE, false);
     expect(row.expense).toBe(yuan(800));
   });
 });
@@ -231,7 +245,7 @@ describe("利润对照：进行中的月份只计到已出账/进行中的段", 
     expect(rows[0].month).toBe("2026-11");
     expect(rows[0].partial).toBe(true);
     expect(rows[0].salesProfit).toBe(yuan(20000));
-    expect(rows[0].profit).toBe(yuan(19200));
+    expect(rows[0].profit).toBe(yuan(20000));
   });
 });
 
@@ -272,13 +286,16 @@ describe("校验", () => {
 });
 
 describe("起算日", () => {
-  it("报销 11-13 不计、11-14 计；分成 11-20 不开、11-21 开", () => {
+  it("报销 11-13 不计、11-14 计；分成仍按日期，11-20 不计、11-21 计", () => {
     expect(countsAsExpense("2026-11-13")).toBe(false);
     expect(countsAsExpense("2026-11-14")).toBe(true);
     expect(countsInProfitShare("2026-11-20")).toBe(false);
     expect(countsInProfitShare("2026-11-21")).toBe(true);
-    expect(decadeSharesOpen(decadeOf("2026-11-20"))).toBe(false);
-    expect(decadeSharesOpen(decadeOf("2026-11-21"))).toBe(true);
+    expect(decadeSharesOpen(decadeOf("2026-11-15"))).toBe(false);
+    expect(decadeSharesOpen(decadeOf("2026-11-16"))).toBe(true);
+    expect(decadeShareRates(decadeOf("2026-11-15"))).toEqual({ owner: 1, partner: 0 });
+    expect(decadeShareRates(decadeOf("2026-11-16"))).toEqual({ owner: -1, partner: -1 });
+    expect(decadeShareRates(decadeOf("2026-12-01"))).toEqual({ owner: 0.6, partner: 0.4 });
     expect(EXPENSE_START_DATE).toBe("2026-11-14");
     expect(PROFIT_SHARE_START_DATE).toBe("2026-11-21");
     expect(PROFIT_SHARE_HINT).toBe("11 月 21 日起开始分成");
@@ -291,7 +308,7 @@ describe("起算日", () => {
     const row = settleDecade(decadeOf("2026-11-14"), TODAY, [], rows, PEOPLE, false);
     expect(row.expense).toBe(yuan(300));
   });
-  it("11-14 至 11-20：周诗懿垫付且已确认的报销退给她（照常扣利润），分成仍为 0；11-13 的和章鱼哥垫付的不退", () => {
+  it("11-14 至 11-15：周诗懿垫付且已确认的报销退给她（照常扣利润），分成仍为 0；11-13 的不退。16 日起的报销进下半月", () => {
     const sales: Sale[] = [sale("s", "2026-11-15", 5000, 1000, "demo")];
     const expenses: Expense[] = [
       exp("zhou-early", "2026-11-13", 700, "demo-zhou", "reimbursed"),
@@ -301,20 +318,26 @@ describe("起算日", () => {
     ];
     const row = settleDecade(decadeOf("2026-11-15"), "2026-11-22", sales, expenses, PEOPLE, false);
     expect(row.sharesOpen).toBe(false);
-    expect(row.expense).toBe(yuan(410));
-    expect(row.profit).toBe(yuan(3590));
-    expect(row.owner.amount).toBe(yuan(3590));
+    expect(row.expense).toBe(yuan(260));
+    expect(row.profit).toBe(yuan(3740));
+    expect(row.owner.amount).toBe(yuan(3740));
     expect(row.partner.share).toBe(0);
     expect(row.partner.amount).toBe(0);
     expect(row.partner.advance).toBe(yuan(260));
     expect(row.owner.advance).toBe(0);
     expect(row.partnerReceive).toBe(yuan(260));
 
+    const later = settleDecade(decadeOf("2026-11-16"), "2026-11-22", sales, expenses, PEOPLE, false);
+    expect(later.expense).toBe(yuan(150));
+    expect(later.profit).toBe(yuan(-150));
+    expect(later.owner.amount).toBe(yuan(-150));
+    expect(later.partner.amount).toBe(0);
+
     const month = settleMonth("2026-11", "2026-11-22", sales, expenses, PEOPLE, false);
-    expect(month.decades[0].partnerReceive).toBe(0);
     expect(month.posted.partner.advance).toBe(yuan(260));
     expect(month.posted.partner.amount).toBe(0);
     expect(month.posted.partnerReceive).toBe(yuan(260));
+    expect(month.posted.profit).toBe(yuan(3740 - 150));
   });
   it("只有 11-13 周诗懿垫付的报销：不计入合账、不退", () => {
     const row = settleDecade(
@@ -329,7 +352,7 @@ describe("起算日", () => {
     expect(row.partner.advance).toBe(0);
     expect(row.partnerReceive).toBe(0);
   });
-  it("11-20 不分；11-21 起按实际利润六四分成，只纳入当日及之后的销售、进货和报销", () => {
+  it("下半月跨分成起算日：11-20 不分，11-21 起按实际利润六四分成，只纳入当日及之后的销售、进货和报销", () => {
     const sales: Sale[] = [
       sale("before", "2026-11-20", 5000, 1000, "demo"),
       sale("on", "2026-11-21", 10000, 2000, "demo"),
@@ -340,25 +363,21 @@ describe("起算日", () => {
       exp("e-on", "2026-11-21", 200, "demo", "reimbursed"),
       exp("e-after", "2026-11-22", 300, "demo-zhou", "pending_reimburse"),
     ];
-    const closed = settleDecade(decadeOf("2026-11-20"), "2026-11-22", sales, expenses, PEOPLE, false);
-    expect(closed.sharesOpen).toBe(false);
-    expect(closed.profit).toBe(yuan(3600));
-    expect(closed.owner.amount).toBe(yuan(3600));
-    expect(closed.partner.amount).toBe(0);
-    expect(closed.partnerReceive).toBe(0);
-    expect(closed.expense).toBe(yuan(400));
-
-    const open = settleDecade(decadeOf("2026-11-21"), "2026-11-22", sales, expenses, PEOPLE, false);
-    expect(open.sharesOpen).toBe(true);
-    expect(open.phase).toBe("current");
-    expect(open.revenue).toBe(yuan(15000));
-    expect(open.cost).toBe(yuan(3000));
-    expect(open.expense).toBe(yuan(500));
-    expect(open.profit).toBe(yuan(11500));
-    expect(open.owner.amount).toBe(yuan(6900));
-    expect(open.partner.amount).toBe(yuan(4600));
-    expect(open.owner.advance).toBe(yuan(2200));
-    expect(open.partner.advance).toBe(yuan(1300));
+    const row = settleDecade(decadeOf("2026-11-20"), "2026-11-22", sales, expenses, PEOPLE, false);
+    expect(row.decade.from).toBe("2026-11-16");
+    expect(row.sharesOpen).toBe(true);
+    expect(row.phase).toBe("current");
+    expect(row.owner.share).toBe(-1);
+    expect(row.partner.share).toBe(-1);
+    expect(row.revenue).toBe(yuan(20000));
+    expect(row.cost).toBe(yuan(4000));
+    expect(row.expense).toBe(yuan(900));
+    expect(row.profit).toBe(yuan(15100));
+    // 11-20 利润 3,600 全归章鱼哥；11-21 起利润 11,500 六四分成
+    expect(row.owner.amount).toBe(yuan(3600 + 6900));
+    expect(row.partner.amount).toBe(yuan(4600));
+    expect(row.owner.advance).toBe(yuan(2200));
+    expect(row.partner.advance).toBe(yuan(1300));
   });
   it("拒绝早于报销起算日的日期", () => {
     const cats = defaultSettings("2026-11-14T00:00:00.000Z").categories;
@@ -392,40 +411,39 @@ describe("示例账本种子", () => {
     const expenses = Object.values(store.data.expenses).filter((r: any) => r && r.date) as import("../src/domain/expenses").Expense[];
     const people = { ownerUid: EXPENSE_DEMO_OWNER, ownerName: "章鱼哥", partnerUid: EXPENSE_DEMO_PARTNER, partnerName: "周诗懿" };
     const month = settleMonth("2026-11", "2026-11-14", sales, expenses, people, false);
+    expect(month.decades).toHaveLength(2);
     expect(month.posted.sharesOpen).toBe(false);
-    // 示例里 11-14 周诗懿垫付 ¥180 已确认：照常扣利润，并退给她
-    expect(month.posted.profit).toBe(1_902_000);
-    expect(month.posted.owner.amount).toBe(1_902_000);
+    // 示例里 11-14 周诗懿垫付 ¥180 已确认：照常扣利润，并退给她。16 日起的账还在下半月，尚未计入。
+    expect(month.posted.profit).toBe(1_555_335);
+    expect(month.posted.owner.amount).toBe(1_555_335);
     expect(month.posted.partner.amount).toBe(0);
     expect(month.posted.partnerReceive).toBe(18_000);
     expect(month.decades[0].sharesOpen).toBe(false);
-    expect(month.decades[0].profit).toBe(800_000);
+    expect(month.decades[0].profit).toBe(1_555_335);
     expect(month.decades[0].partner.amount).toBe(0);
-    expect(month.decades[1].sharesOpen).toBe(false);
-    expect(month.decades[1].profit).toBe(1_102_000);
-    expect(month.decades[1].owner.amount).toBe(1_102_000);
-    expect(month.decades[1].partnerReceive).toBe(18_000);
-    expect(month.decades[1].partner.amount).toBe(0);
-    expect(month.decades[2].sharesOpen).toBe(true);
+    expect(month.decades[0].partnerReceive).toBe(18_000);
+    expect(month.decades[1].sharesOpen).toBe(true);
+    expect(month.decades[1].phase).toBe("upcoming");
+    expect(month.decades[1].profit).toBe(0);
     expect(month.pendingCount).toBe(1);
-    expect(upcomingDecades("2026-11-14")[0].from).toBe("2026-11-11");
+    expect(upcomingDecades("2026-11-14")[0].from).toBe("2026-11-01");
     const nov = sales.filter((s) => s.date.startsWith("2026-11") && !s.deletedAt);
     expect(nov.length).toBe(33);
     const on22 = settleMonth("2026-11", "2026-11-22", sales, expenses, people, false);
-    expect(on22.decades[2].sharesOpen).toBe(true);
-    expect(on22.decades[2].phase).toBe("current");
-    expect(on22.decades[2].revenue).toBe(1_500_000);
-    expect(on22.decades[2].cost).toBe(500_000);
-    expect(on22.decades[2].expense).toBe(100_000);
-    expect(on22.decades[2].profit).toBe(900_000);
-    expect(on22.decades[2].owner.amount).toBe(540_000);
-    expect(on22.decades[2].partner.amount).toBe(360_000);
+    expect(on22.decades[1].sharesOpen).toBe(true);
+    expect(on22.decades[1].phase).toBe("current");
+    expect(on22.decades[1].owner.share).toBe(-1);
+    expect(on22.decades[1].revenue).toBe(2_140_000);
+    expect(on22.decades[1].cost).toBe(713_335);
+    expect(on22.decades[1].expense).toBe(180_000);
+    expect(on22.decades[1].profit).toBe(1_246_665);
+    expect(on22.decades[1].partner.amount).toBe(360_000);
     expect(on22.posted.sharesOpen).toBe(true);
-    // 合计：1–20 日 19,020 全归章鱼哥（已扣 11-14 周诗懿垫付 180）；21 日起 9,000 六四分
+    // 整月利润与分成金额仍与改半月前一致：起算日前利润全归章鱼哥，21 日起 9,000 六四分
     expect(on22.posted.profit).toBe(2_802_000);
     expect(on22.posted.owner.amount).toBe(1_902_000 + 540_000);
-    expect(on22.posted.partnerReceive).toBe(on22.decades[1].partnerReceive + on22.decades[2].partnerReceive);
-    expect(on22.decades[1].partnerReceive).toBe(18_000);
+    expect(on22.posted.partnerReceive).toBe(on22.decades[0].partnerReceive + on22.decades[1].partnerReceive);
+    expect(on22.decades[0].partnerReceive).toBe(18_000);
     expect(on22.posted.partner.amount).toBe(360_000);
     expect(on22.posted.owner.share).toBe(-1);
   });

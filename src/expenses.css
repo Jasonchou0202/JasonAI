@@ -88,7 +88,7 @@
 }
 .exp-decades {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
 }
 .exp-card {
@@ -777,7 +777,7 @@
   text-align: center;
 }
 
-/* 看板三段应得 */
+/* 看板半月应得 */
 .exp-shares {
   margin: 8px 0 4px;
 }
@@ -950,7 +950,7 @@
     padding: 0 8px;
   }
 
-  /* B. 报销记账：短标题 + 首屏三段概览 */
+  /* B. 报销记账：短标题 + 首屏两段概览 */
   .exp-page { gap: 12px; }
   .exp-heading { gap: 10px; }
   .exp-heading h1 { font-size: var(--fs-4); letter-spacing: -0.03em; }

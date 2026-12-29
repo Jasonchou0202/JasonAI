@@ -31,13 +31,13 @@ function exp(date: string, amount: number, paidBy: string, status: Expense["stat
   };
 }
 
-/** 示意图同款数据：11/21–30 章鱼哥收 14,000 进 4,800 报销 300；周诗懿收 8,000 进 3,000 报销 500 */
+/** 示意图同款数据：下半月里 11/21 起章鱼哥收 14,000 进 4,800 报销 300；周诗懿收 8,000 进 3,000 报销 500 */
 function mockupData() {
   const sales = [
     sale("2026-11-22", 9000, 3000, OWNER),
     sale("2026-11-25", 5000, 1800, OWNER),
     sale("2026-11-23", 8000, 3000, ZHOU),
-    // 往前的段：11/1–10 和 11/11–20（分成起算前，利润全归章鱼哥）
+    // 上半月：分成起算前，利润全归章鱼哥
     sale("2026-11-05", 12000, 4000, OWNER),
     sale("2026-11-15", 18000, 6000, ZHOU),
     // 往月
@@ -58,30 +58,36 @@ function mockupData() {
 }
 
 describe("工资卡公式", () => {
-  it("当前十天：应得工资 = 四六分成 + 本人已审批报销；结余 = 本人收款 − 本人进货；补发 = 应得 − 结余", () => {
+  it("当前半月：应得工资 = 四六分成 + 本人已审批报销；结余 = 本人收款 − 本人进货；补发 = 应得 − 结余", () => {
     const { sales, expenses } = mockupData();
     const b = wageBoard("2026-11-30", sales, expenses, PEOPLE, true);
-    expect(b.decade.from).toBe("2026-11-21");
-    // 利润 = 22,000 − 7,800 − 800 = 13,400
-    expect(b.decadeProfit).toBe(yuan(13400));
-    expect(b.owner).toMatchObject({ share: 0.6, profitPart: yuan(8040), approvedExpense: yuan(300), wage: yuan(8340) });
-    expect(b.partner).toMatchObject({ share: 0.4, profitPart: yuan(5360), approvedExpense: yuan(500), wage: yuan(5860) });
-    expect(b.owner).toMatchObject({ received: yuan(14000), cost: yuan(4800), balance: yuan(9200), due: yuan(-860) });
-    expect(b.partner).toMatchObject({ received: yuan(8000), cost: yuan(3000), balance: yuan(5000), due: yuan(860) });
+    expect(b.decade.from).toBe("2026-11-16");
+    expect(b.decade.to).toBe("2026-11-30");
+    // 下半月跨 11-21：利润 = 22,000 − 7,800 − 1,000 = 13,200；11-16 报销 200 在起算前，全从章鱼哥利润里扣
+    expect(b.decadeProfit).toBe(yuan(13200));
+    expect(b.owner).toMatchObject({ share: -1, profitPart: yuan(7840), approvedExpense: yuan(300), wage: yuan(8140) });
+    expect(b.partner).toMatchObject({ share: -1, profitPart: yuan(5360), approvedExpense: yuan(700), wage: yuan(6060) });
+    expect(b.owner).toMatchObject({ received: yuan(14000), cost: yuan(4800), balance: yuan(9200), due: yuan(-1060) });
+    expect(b.partner).toMatchObject({ received: yuan(8000), cost: yuan(3000), balance: yuan(5000), due: yuan(1060) });
     // 两人补发相加为 0：钱只在两人之间流动
     expect(b.owner.due + b.partner.due).toBe(0);
     expect(b.owner.wage + b.partner.wage).toBe(b.owner.balance + b.partner.balance);
   });
 
-  it("本月累计 = 本月各十天应得工资之和；起算前利润全归章鱼哥，周诗懿只拿回自己已审批的报销", () => {
+  it("本月累计 = 本月各半月应得工资之和；起算前利润全归章鱼哥，周诗懿只拿回自己已审批的报销", () => {
     const { sales, expenses } = mockupData();
     const b = wageBoard("2026-11-30", sales, expenses, PEOPLE, true);
-    // 1–10：利润 8,000 全归章鱼哥；11–20：利润 12,000 − 报销 200 = 11,800 全归章鱼哥，周诗懿报销 200
+    // 上半月：利润 8,000 + 12,000 = 20,000 全归章鱼哥
+    // 下半月：11-16 报销 200 使起算前利润 −200，周诗懿报销 200；21 日起利润 13,400 六四分
+    expect(b.owner.month).toBe(yuan(20000 + 8140));
+    expect(b.partner.month).toBe(yuan(6060));
+    // 本月利润总额 = 两段实际利润之和，且与改半月前的月合计相同
+    expect(b.monthProfit).toBe(yuan(20000 + 13200));
+    expect(b.monthProfit).toBe(yuan(8000 + 11800 + 13400));
     expect(b.owner.month).toBe(yuan(8000 + 11800 + 8340));
     expect(b.partner.month).toBe(yuan(200 + 5860));
-    // 本月利润总额 = 三段实际利润之和
-    expect(b.monthProfit).toBe(yuan(8000 + 11800 + 13400));
     const settled = settleMonth("2026-11", "2026-11-30", sales.filter((s) => !s.deletedAt), expenses, PEOPLE, true);
+    expect(settled.decades).toHaveLength(2);
     const sum = settled.decades.map((d) => decadeWages(d, expenses, PEOPLE)).reduce((a, w) => a + w.owner, 0);
     expect(sum).toBe(b.owner.month);
   });
@@ -103,16 +109,46 @@ describe("工资卡公式", () => {
 
   it("没有数据时全是 0，不报错", () => {
     const b = wageBoard("2026-12-03", [], [], PEOPLE, true);
-    expect(b.decade.label).toBe("12月 1–10 日");
+    expect(b.decade.label).toBe("12月 1–15 日");
     expect([b.owner.wage, b.owner.balance, b.owner.due, b.owner.month, b.owner.year]).toEqual([0, 0, 0, 0, 0]);
     expect(b.yearFrom).toBe("2026-12");
   });
 
-  it("月中第一段：未到的段不计入本月累计", () => {
+  it("月中上半月：未到的下半月不计入本月累计", () => {
     const sales = [sale("2026-12-02", 1000, 0, OWNER), sale("2026-12-25", 50000, 0, OWNER)];
     const b = wageBoard("2026-12-05", sales, [], PEOPLE, true);
+    expect(b.decade.label).toBe("12月 1–15 日");
     expect(b.owner.month).toBe(yuan(600));
     expect(b.partner.month).toBe(yuan(400));
+  });
+
+  it("15 日仍算上半月，16 日进入下半月；28/29/30/31 都落在下半月", () => {
+    expect(wageBoard("2026-12-15", [sale("2026-12-15", 1000, 0, OWNER)], [], PEOPLE, true).decade).toMatchObject({ from: "2026-12-01", to: "2026-12-15" });
+    expect(wageBoard("2026-12-16", [sale("2026-12-16", 1000, 0, OWNER)], [], PEOPLE, true).decade).toMatchObject({ from: "2026-12-16", to: "2026-12-31" });
+    expect(wageBoard("2026-02-28", [], [], PEOPLE, true).decade.to).toBe("2026-02-28");
+    expect(wageBoard("2028-02-29", [], [], PEOPLE, true).decade.to).toBe("2028-02-29");
+    expect(wageBoard("2026-04-30", [], [], PEOPLE, true).decade.to).toBe("2026-04-30");
+    expect(wageBoard("2026-12-31", [], [], PEOPLE, true).decade.to).toBe("2026-12-31");
+  });
+
+  it("整月已分成时，半月各自四舍五入，月工资等于两段之和；本月利润仍等于全月销售利润减报销", () => {
+    // 利润按分计：上半月 101、下半月 202。各段分别 round(利润×60%)，月工资是两段之和
+    const sales = [
+      { ...sale("2026-12-10", 1, 0, OWNER), revenue: 101, cost: 0 },
+      { ...sale("2026-12-16", 1, 0, OWNER), revenue: 101, cost: 0 },
+      { ...sale("2026-12-21", 1, 0, OWNER), revenue: 101, cost: 0 },
+    ];
+    const b = wageBoard("2026-12-31", sales, [], PEOPLE, true);
+    expect(b.monthProfit).toBe(303);
+    expect(b.owner.month + b.partner.month).toBe(303);
+    const settled = settleMonth("2026-12", "2026-12-31", sales, [], PEOPLE, true);
+    expect(settled.decades[0].owner.amount).toBe(61);
+    expect(settled.decades[1].profit).toBe(202);
+    expect(settled.decades[1].owner.amount).toBe(121);
+    expect(b.owner.month).toBe(182);
+    expect(b.partner.month).toBe(121);
+    expect(b.owner.month).toBe(settled.decades[0].owner.amount + settled.decades[1].owner.amount);
+    expect(b.partner.month).toBe(settled.decades[0].partner.amount + settled.decades[1].partner.amount);
   });
 
   it("销售归属：选了「谁的」按 paidBy，否则按录入人；旧数据没录入人算章鱼哥", () => {
@@ -157,8 +193,8 @@ describe("云函数 expenses.shares 带工资卡；报销状态可在未报销 /
     const a = await call(OWNER, "expenses.shares");
     const m = await call(ZHOU, "expenses.shares");
     expect(a.ok).toBe(true);
-    expect(a.data.wages.owner.wage).toBe(yuan(8340));
-    expect(a.data.wages.partner.due).toBe(yuan(860));
+    expect(a.data.wages.owner.wage).toBe(yuan(8140));
+    expect(a.data.wages.partner.due).toBe(yuan(1060));
     expect(m.data.wages).toEqual(a.data.wages);
   });
 
@@ -207,7 +243,7 @@ describe("云函数 expenses.shares 带工资卡；报销状态可在未报销 /
       updatedBy: undefined,
     });
     const after = (await call(OWNER, "expenses.shares")).data.wages;
-    // 本十天报销 +100：利润少 100，章鱼哥分成少 60、报销多 100，工资 +40；周诗懿分成少 40
+    // 本半月报销 +100：利润少 100，章鱼哥分成少 60、报销多 100，工资 +40；周诗懿分成少 40
     expect(after.owner.approvedExpense).toBe(before.owner.approvedExpense + yuan(100));
     expect(after.owner.wage).toBe(before.owner.wage + yuan(40));
     expect(after.partner.approvedExpense).toBe(before.partner.approvedExpense);
@@ -215,7 +251,7 @@ describe("云函数 expenses.shares 带工资卡；报销状态可在未报销 /
     expect(after.owner.month).toBe(before.owner.month + yuan(40));
     expect(after.partner.month).toBe(before.partner.month - yuan(40));
     const settled = await call(OWNER, "expenses.settlement", { month: "2026-11" });
-    expect(settled.data.decades.find((d: { decade: { from: string } }) => d.decade.from === "2026-11-21").expense).toBe(yuan(900));
+    expect(settled.data.decades.find((d: { decade: { from: string } }) => d.decade.from === "2026-11-16").expense).toBe(yuan(1100));
     expect(settled.data.details.find((d: { id: string }) => d.id === id).amount).toBe(yuan(400));
   });
 
@@ -236,7 +272,7 @@ describe("云函数 expenses.shares 带工资卡；报销状态可在未报销 /
     expect(after.owner.month).toBe(before.owner.month - yuan(120));
     const settled = await call(OWNER, "expenses.settlement", { month: "2026-11" });
     expect(settled.data.details.some((d: { id: string }) => d.id === id)).toBe(false);
-    expect(settled.data.decades.find((d: { decade: { from: string } }) => d.decade.from === "2026-11-21").expense).toBe(yuan(500));
+    expect(settled.data.decades.find((d: { decade: { from: string } }) => d.decade.from === "2026-11-16").expense).toBe(yuan(700));
   });
 
   it("成员不能改已入账报销，也不能改删别人的；工资不变", async () => {
@@ -273,19 +309,21 @@ describe("小程序视图（b2）与网页同一套数", () => {
     const { sales, expenses } = mockupData();
     const v = b2.wageBoardView(wageBoard("2026-11-30", sales, expenses, PEOPLE, true))!;
     expect(v.cards.map((c) => [c.title, c.color])).toEqual([
-      ["当前十天应得工资", "#9E2A1E"],
+      ["当前半月应得工资", "#9E2A1E"],
       ["每人结余", "#2E7D4F"],
       ["本阶段需补发款", "#2B5FA8"],
       ["本月累计所得工资", "#6B3FA0"],
       ["本年度累计所得工资", "#1F1A17"],
     ]);
-    expect(v.highlights.map((h) => h.v)).toEqual(["¥8,340", "¥5,860"]);
+    expect(v.highlights.map((h) => h.v)).toEqual(["¥8,140", "¥6,060"]);
     expect(v.cards[2].rows.map((r) => [r.name, r.v, r.tag])).toEqual([
-      ["章鱼哥", "−¥860", "需退回"],
-      ["周诗懿", "¥860", "需补发"],
+      ["章鱼哥", "−¥1,060", "需退回"],
+      ["周诗懿", "¥1,060", "需补发"],
     ]);
     expect(v.monthProfit).toBe("¥33,200");
-    expect(v.decadeChip).toBe("本阶段 11/21–30 利润 ¥13,400");
+    expect(v.decadeChip).toBe("本阶段 11/16–30 利润 ¥13,200");
+    expect(v.cards[0].desc).toContain("11/16–30");
+    expect(v.cards[3].desc).toContain("各半月");
     expect(b2.wageBoardView(undefined)).toBeNull();
   });
   it("报销状态：审批通过后显示 未报销 / 已报销，只有管理员可点选；待确认不可选", async () => {
