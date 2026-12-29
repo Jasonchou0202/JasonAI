@@ -10,7 +10,7 @@
         <view class="icon-tile">报</view>
         <view class="grow">
           <view class="sheet-title">报销记账</view>
-          <view class="sheet-sub">半月合账、本月报销明细</view>
+          <view class="sheet-sub">{{expenseLead}}、本月报销明细</view>
         </view>
         <view class="muted arrow">›</view>
       </view>

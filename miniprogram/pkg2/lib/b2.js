@@ -321,6 +321,26 @@ var OWNER_LABEL = "章鱼哥";
 var PARTNER_LABEL = "周诗懿";
 var EXPENSE_START_DATE = "2026-11-14";
 var PROFIT_SHARE_START_DATE = "2026-11-21";
+var HALF_MONTH_START_MONTH = "2027-01";
+function usesHalfMonth(month) {
+  return month >= HALF_MONTH_START_MONTH;
+}
+function periodUnit(month) {
+  return usesHalfMonth(month) ? "半月" : "十天";
+}
+function settlementBookTitle(month) {
+  return `${periodUnit(month)}合账`;
+}
+function currentWageTitle(month) {
+  return `当前${periodUnit(month)}应得工资`;
+}
+function monthWageSumText(month) {
+  return `${Number(month.slice(5))} 月各${periodUnit(month)}应得工资之和`;
+}
+function yearWageSumText(yearFrom, currentMonth) {
+  const unit = currentMonth >= HALF_MONTH_START_MONTH ? "阶段" : "十天";
+  return `${yearFrom.slice(0, 4)} 年 ${Number(yearFrom.slice(5))} 月起各${unit}应得工资之和`;
+}
 function formatCnDate(date, withYear = false) {
   const y = Number(date.slice(0, 4));
   const m = Number(date.slice(5, 7));
@@ -871,7 +891,8 @@ function expensesView(data, admin, month) {
   const pending = data.details.filter((d) => d.status === "pending_confirm");
   return {
     title: monthLabel(month),
-    lead: `半月合账。${SPLIT_FROM}起按${data.people.owner.name} 60%、${data.people.partner.name} 40% 分；之前${data.people.partner.name}为 0。`,
+    heading: settlementBookTitle(month),
+    lead: `${settlementBookTitle(month)}。${SPLIT_FROM}起按${data.people.owner.name} 60%、${data.people.partner.name} 40% 分；之前${data.people.partner.name}为 0。`,
     decades: data.decades.map((d) => decadeView(d)),
     detailLead: `已审批 ${booked.length} 笔，合计 ${yuan(booked.reduce((n, r) => n + r.amount, 0))}（计入应得工资）。${pending.length ? `待确认 ${pending.length} 笔尚未审批，不计入合账和工资。` : ""}${admin && booked.length ? "点报销状态可改：未报销 / 已报销。" : ""}`,
     pendingCount: admin ? pending.length : 0,
@@ -1196,11 +1217,11 @@ function wageBoardView(b) {
     title: `本阶段工资结算 · ${b.decade.label}`,
     sub: `${b.owner.share < 0 ? `${formatCnDate(PROFIT_SHARE_START_DATE)}前后分开计算` : `${b.owner.name} ${shareLabel(b.owner.share)} · ${b.partner.name} ${shareLabel(b.partner.share)}`} · 报销只算管理员审批通过的`,
     cards: [
-      card("wage", "当前半月应得工资", `${range} · 利润四六分成 + 本人已审批报销`, (p) => ({ v: signedYuan(p.wage) })),
+      card("wage", currentWageTitle(b.decade.month), `${range} · 利润四六分成 + 本人已审批报销`, (p) => ({ v: signedYuan(p.wage) })),
       card("balance", "每人结余", `${range} · 本人收款 − 本人进货成本`, (p) => ({ v: signedYuan(p.balance) })),
       card("due", "本阶段需补发款", "应得工资 − 结余；负数＝需退回", (p) => wageDueText(p.due)),
-      card("month", "本月累计所得工资", `${Number(b.decade.month.slice(5))} 月各半月应得工资之和`, (p) => ({ v: signedYuan(p.month) })),
-      card("year", "本年度累计所得工资", `${b.yearFrom.slice(0, 4)} 年 ${Number(b.yearFrom.slice(5))} 月起各半月应得工资之和`, (p) => ({ v: signedYuan(p.year) }))
+      card("month", "本月累计所得工资", monthWageSumText(b.decade.month), (p) => ({ v: signedYuan(p.month) })),
+      card("year", "本年度累计所得工资", yearWageSumText(b.yearFrom, b.decade.month), (p) => ({ v: signedYuan(p.year) }))
     ]
   };
 }

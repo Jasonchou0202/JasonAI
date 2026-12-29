@@ -145,8 +145,38 @@ export const PARTNER_LABEL = "周诗懿";
 
 /** 报销起算日：早于此日的报销不入合账，也不能新建或改到此日之前 */
 export const EXPENSE_START_DATE = "2026-11-14";
-/** 与周诗懿分利润起算日：从此日起的销售、进货和报销计入分成 */
+/** 与周诗懿分利润起算日：从此日所在结算段起显示应得、计入分成 */
 export const PROFIT_SHARE_START_DATE = "2026-11-21";
+/** 半月结算生效月：此月及以后按 1–15 / 16–月末；此前仍按每月三个十天段 */
+export const HALF_MONTH_START_MONTH = "2027-01";
+
+/** 该月是否已进入半月结算 */
+export function usesHalfMonth(month: string): boolean {
+  return month >= HALF_MONTH_START_MONTH;
+}
+
+/** 结算段的叫法：生效前「十天」，生效后「半月」 */
+export function periodUnit(month: string): "十天" | "半月" {
+  return usesHalfMonth(month) ? "半月" : "十天";
+}
+
+export function settlementBookTitle(month: string): string {
+  return `${periodUnit(month)}合账`;
+}
+
+export function currentWageTitle(month: string): string {
+  return `当前${periodUnit(month)}应得工资`;
+}
+
+export function monthWageSumText(month: string): string {
+  return `${Number(month.slice(5))} 月各${periodUnit(month)}应得工资之和`;
+}
+
+/** 年度累计：2026 年及以前各段都是十天；2027 年起可能跨过生效月，统一称「各阶段」 */
+export function yearWageSumText(yearFrom: string, currentMonth: string): string {
+  const unit = currentMonth >= HALF_MONTH_START_MONTH ? "阶段" : "十天";
+  return `${yearFrom.slice(0, 4)} 年 ${Number(yearFrom.slice(5))} 月起各${unit}应得工资之和`;
+}
 
 export function formatCnDate(date: string, withYear = false): string {
   const y = Number(date.slice(0, 4));
@@ -170,7 +200,7 @@ export function countsInProfitShare(date: string): boolean {
   return date >= PROFIT_SHARE_START_DATE;
 }
 
-/** 该半月段是否已进入分成窗口（段结束日达到起算日即开放，方便以后改起算日） */
+/** 该结算段是否已进入分成窗口（段结束日达到起算日即开放，方便以后改起算日） */
 export function decadeSharesOpen(decade: Pick<Decade, "to">): boolean {
   return decade.to >= PROFIT_SHARE_START_DATE;
 }
@@ -238,8 +268,8 @@ export interface ExpenseSettings {
 
 export interface Decade {
   month: string;
-  /** 0 = 上半月（1–15 日），1 = 下半月（16 日–月末） */
-  index: 0 | 1;
+  /** 生效前 0/1/2 = 三个十天段；2027-01 起 0 = 上半月，1 = 下半月 */
+  index: 0 | 1 | 2;
   from: string;
   to: string;
   label: string;
@@ -318,19 +348,22 @@ export function decadesOf(month: string): Decade[] {
   const end = monthEnd(month);
   const last = Number(end.slice(8));
   const m = Number(month.slice(5, 7));
-  const range = (index: 0 | 1, start: number, stop: number): Decade => {
+  const range = (index: 0 | 1 | 2, start: number, stop: number, label: string, shortLabel: string): Decade => {
     const from = `${month}-${String(start).padStart(2, "0")}`;
     const to = `${month}-${String(stop).padStart(2, "0")}`;
-    return {
-      month,
-      index,
-      from,
-      to,
-      label: index === 0 ? `${m}月 1–15 日` : `${m}月 16–${last} 日`,
-      shortLabel: index === 0 ? "1–15 日" : "16–月末",
-    };
+    return { month, index, from, to, label, shortLabel };
   };
-  return [range(0, 1, 15), range(1, 16, last)];
+  if (usesHalfMonth(month)) {
+    return [
+      range(0, 1, 15, `${m}月 1–15 日`, "1–15 日"),
+      range(1, 16, last, `${m}月 16–${last} 日`, "16–月末"),
+    ];
+  }
+  return [
+    range(0, 1, Math.min(10, last), `${m}月 1–10 日`, "1–10 日"),
+    range(1, 11, Math.min(20, last), `${m}月 11–20 日`, "11–20 日"),
+    range(2, 21, last, `${m}月 21–${last} 日`, "21–月末"),
+  ];
 }
 
 export function decadeOf(date: string): Decade {
@@ -338,7 +371,8 @@ export function decadeOf(date: string): Decade {
   const month = date.slice(0, 7);
   const day = Number(date.slice(8));
   const list = decadesOf(month);
-  return list[day <= 15 ? 0 : 1];
+  if (usesHalfMonth(month)) return list[day <= 15 ? 0 : 1];
+  return list[day <= 10 ? 0 : day <= 20 ? 1 : 2];
 }
 
 export function decadePhase(decade: Decade, today: string): DecadePhase {
@@ -656,27 +690,28 @@ export function displayPayer(uid: string, people: People): string {
   return PARTNER_LABEL;
 }
 
-/* ───────── 半月工资卡（原十天口径，2026-12-29 改为每半月结算） ─────────
- * 当前半月应得工资 = 本半月利润按四六分成（分成起算前全归章鱼哥）+ 本半月该人经管理员审批通过的报销
+/* ───────── 阶段工资卡 ─────────
+ * 2026-12 及以前按十天段，2027-01 起按半月。公式不变，只换分段。
+ * 当前阶段应得工资 = 本段利润按四六分成（分成起算前全归章鱼哥）+ 本段该人经管理员审批通过的报销
  *   （审批通过 = 待报销 / 已报销；待确认、已驳回不算）
- * 每人结余 = 本半月该人名下销售的收款合计 − 这些销售的进货成本合计（按销售归属算人，见 saleOwner）
+ * 每人结余 = 本段该人名下销售的收款合计 − 这些销售的进货成本合计（按销售归属算人，见 saleOwner）
  * 本阶段需补发款 = 应得工资 − 结余（负数 = 此人手里钱多，需退回）
- * 本月 / 本年度累计工资 = 本月 / 本年各半月应得工资之和（未到的半月为 0；年度从系统有数据的首月起）
+ * 本月 / 本年度累计工资 = 本月 / 本年各阶段应得工资之和（未到的段为 0；年度从系统有数据的首月起）
  */
 export interface PersonWage {
   uid: string;
   name: string;
-  /** 本半月分成比例：起算前章鱼哥 1、周诗懿 0；之后 0.6 / 0.4；跨起算日为 -1 */
+  /** 本段分成比例：起算前章鱼哥 1、周诗懿 0；之后 0.6 / 0.4；跨起算日为 -1 */
   share: number;
-  /** 本半月利润分成部分 */
+  /** 本段利润分成部分 */
   profitPart: number;
-  /** 本半月本人已审批报销 */
+  /** 本段本人已审批报销 */
   approvedExpense: number;
-  /** 当前半月应得工资 */
+  /** 当前阶段应得工资 */
   wage: number;
-  /** 本半月本人名下收款 */
+  /** 本段本人名下收款 */
   received: number;
-  /** 本半月本人名下进货成本 */
+  /** 本段本人名下进货成本 */
   cost: number;
   /** 结余 = received − cost */
   balance: number;
@@ -691,9 +726,9 @@ export interface PersonWage {
 export interface WageBoard {
   today: string;
   decade: Decade;
-  /** 本半月实际利润（扣进货和已审批报销） */
+  /** 本段实际利润（扣进货和已审批报销） */
   decadeProfit: number;
-  /** 本月利润总额：本月已出账 + 进行中各半月实际利润之和 */
+  /** 本月利润总额：本月已出账 + 进行中各段实际利润之和 */
   monthProfit: number;
   /** 年度累计起算月（系统有数据的首月；本年无数据时为 1 月） */
   yearFrom: string;
@@ -710,7 +745,7 @@ export function saleOwner(sale: Pick<Sale, "createdBy" | "paidBy">, people: Peop
   return who && who === people.partnerUid && who !== people.ownerUid ? people.partnerUid : people.ownerUid;
 }
 
-/** 某个半月段两人的应得工资（分成 + 本人已审批报销） */
+/** 某个结算段两人的应得工资（分成 + 本人已审批报销） */
 export function decadeWages(
   row: DecadeSettlement,
   expenses: Expense[],
