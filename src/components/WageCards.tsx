@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Api } from "../domain/model";
-import type { PersonWage, WageBoard } from "../domain/expenses";
+import { PROFIT_SHARE_START_DATE, currentWageTitle, formatCnDate, monthWageSumText, shareLabel, yearWageSumText, type PersonWage, type WageBoard } from "../domain/expenses";
 import { money } from "../domain/finance";
 import "../wage-cards.css";
 
@@ -40,10 +40,10 @@ export function dueText(cents: number): { value: string; tag: string } {
 
 type Pick2 = (p: PersonWage) => { value: string; tag?: string };
 
-const CARDS: { key: string; title: string; color: string; desc: (b: WageBoard) => string; pick: Pick2 }[] = [
+const CARDS: { key: string; title: string | ((b: WageBoard) => string); color: string; desc: (b: WageBoard) => string; pick: Pick2 }[] = [
   {
     key: "wage",
-    title: "当前十天应得工资",
+    title: (b) => currentWageTitle(b.decade.month),
     color: "var(--wage-red)",
     desc: (b) => `${decadeRange(b)} · 利润四六分成 + 本人已审批报销`,
     pick: (p) => ({ value: yen(p.wage) }),
@@ -66,14 +66,14 @@ const CARDS: { key: string; title: string; color: string; desc: (b: WageBoard) =
     key: "month",
     title: "本月累计所得工资",
     color: "var(--wage-purple)",
-    desc: (b) => `${Number(b.decade.month.slice(5))} 月各十天应得工资之和`,
+    desc: (b) => monthWageSumText(b.decade.month),
     pick: (p) => ({ value: yen(p.month) }),
   },
   {
     key: "year",
     title: "本年度累计所得工资",
     color: "var(--wage-black)",
-    desc: (b) => `${b.yearFrom.slice(0, 4)} 年 ${Number(b.yearFrom.slice(5))} 月起各十天应得工资之和`,
+    desc: (b) => yearWageSumText(b.yearFrom, b.decade.month),
     pick: (p) => ({ value: yen(p.year) }),
   },
 ];
@@ -99,7 +99,10 @@ export function WageCards({ board, onOpen }: { board: WageBoard; onOpen?: () => 
       <div className="wage-head">
         <h2>本阶段工资结算 · {board.decade.label}</h2>
         <p>
-          {board.owner.name} {Math.round(board.owner.share * 100)}% · {board.partner.name} {Math.round(board.partner.share * 100)}% · 报销只算管理员审批通过的
+          {board.owner.share < 0
+            ? `${formatCnDate(PROFIT_SHARE_START_DATE)}前后分开计算`
+            : `${board.owner.name} ${shareLabel(board.owner.share)} · ${board.partner.name} ${shareLabel(board.partner.share)}`}
+          {" · 报销只算管理员审批通过的"}
           {onOpen && (
             <button type="button" className="wage-link" onClick={onOpen}>
               查看报销记账 →
@@ -110,7 +113,7 @@ export function WageCards({ board, onOpen }: { board: WageBoard; onOpen?: () => 
       <div className="wage-grid">
         {CARDS.map((c) => (
           <article className={`wage-card wage-${c.key}`} key={c.key} style={{ ["--c" as string]: c.color }}>
-            <h3>{c.title}</h3>
+            <h3>{typeof c.title === "function" ? c.title(board) : c.title}</h3>
             <p>{c.desc(board)}</p>
             <div className="wage-rows">
               {people.map((p) => {

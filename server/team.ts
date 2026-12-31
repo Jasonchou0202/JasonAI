@@ -20,7 +20,7 @@ export interface TeamConfig {
   avatarsEnabled?: boolean;
   /** sales 加删除人、修改人（SALES_ACTOR_FIELDS_ENABLED=1；改冻结集合 sales，单独解冻） */
   salesActorFieldsEnabled?: boolean;
-  /** 报销记账（EXPENSES_ENABLED=1）；缺省关：侧栏、看板三段、写入都不出现 */
+  /** 报销记账（EXPENSES_ENABLED=1）；缺省关：侧栏、看板阶段结算、写入都不出现 */
   expensesEnabled?: boolean;
   /** 销售记录「谁付的」（SALES_PAYER_ENABLED=1；改冻结集合 sales，单独解冻，不回填历史） */
   salesPayerEnabled?: boolean;

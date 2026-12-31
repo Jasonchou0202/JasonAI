@@ -9,6 +9,7 @@ Page({
     error: "",
     expenses: false,
     invoices: false,
+    expenseLead: "十天合账",
     expenseMetrics: [],
     invoiceMetrics: [],
   },
@@ -46,6 +47,7 @@ Page({
             error: "",
             expenses: expenses,
             invoices: invoices,
+            expenseLead: month >= "2027-01" ? "半月合账" : "十天合账",
             expenseMetrics: expenseMetrics(settlement, admin, month),
             invoiceMetrics: invoiceMetrics(invoiceList, month),
           });

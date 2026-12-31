@@ -16,6 +16,7 @@ import {
   countsAsExpense,
   countsInProfitShare,
   decadeSharesOpen,
+  decadeShareRates,
   EXPENSE_START_DATE,
   EXPENSE_START_TOO_EARLY,
   PROFIT_SHARE_HINT,
@@ -475,5 +476,64 @@ describe("凭证", () => {
     expect(shareLabel(0)).toBe("0%");
     expect(shareLabel(0.6)).toBe("60%");
     expect(shareLabel(-1)).toBe("");
+  });
+});
+
+describe("2027 年起改为半月分段", () => {
+  it("2026-12 仍是三段，2027-01 起是两段", () => {
+    expect(decadesOf("2026-12").map((x) => [x.from, x.to, x.shortLabel])).toEqual([
+      ["2026-12-01", "2026-12-10", "1–10 日"],
+      ["2026-12-11", "2026-12-20", "11–20 日"],
+      ["2026-12-21", "2026-12-31", "21–月末"],
+    ]);
+    expect(decadesOf("2027-01").map((x) => [x.from, x.to, x.label, x.shortLabel])).toEqual([
+      ["2027-01-01", "2027-01-15", "1月 1–15 日", "1–15 日"],
+      ["2027-01-16", "2027-01-31", "1月 16–31 日", "16–月末"],
+    ]);
+  });
+  it("2026-11-21 仍落在 21–月末，不跨段", () => {
+    expect(decadeOf("2026-11-20")).toMatchObject({ index: 1, from: "2026-11-11", to: "2026-11-20" });
+    expect(decadeOf("2026-11-21")).toMatchObject({ index: 2, from: "2026-11-21", to: "2026-11-30" });
+    expect(decadeSharesOpen(decadeOf("2026-11-20"))).toBe(false);
+    expect(decadeSharesOpen(decadeOf("2026-11-21"))).toBe(true);
+    expect(decadeShareRates(decadeOf("2026-11-21"))).toEqual({ owner: 0.6, partner: 0.4 });
+  });
+  it("2027 年 15 日属上半月，16 日属下半月", () => {
+    expect(decadeOf("2027-01-15")).toMatchObject({ index: 0, from: "2027-01-01", to: "2027-01-15" });
+    expect(decadeOf("2027-01-16")).toMatchObject({ index: 1, from: "2027-01-16", to: "2027-01-31" });
+    expect(decadePhase(decadeOf("2027-01-15"), "2027-01-15")).toBe("current");
+    expect(decadePhase(decadeOf("2027-01-15"), "2027-01-16")).toBe("closed");
+    expect(decadePhase(decadeOf("2027-01-16"), "2027-01-16")).toBe("current");
+  });
+  it("半月月末按实际天数：2027-02 到 28 日，2028-02 到 29 日，小月 30、大月 31", () => {
+    expect(decadesOf("2027-02")[1]).toMatchObject({ from: "2027-02-16", to: "2027-02-28", label: "2月 16–28 日" });
+    expect(decadesOf("2028-02")[1]).toMatchObject({ from: "2028-02-16", to: "2028-02-29", label: "2月 16–29 日" });
+    expect(decadesOf("2027-04")[1]).toMatchObject({ from: "2027-04-16", to: "2027-04-30", label: "4月 16–30 日" });
+    expect(decadesOf("2027-01")[1]).toMatchObject({ from: "2027-01-16", to: "2027-01-31", label: "1月 16–31 日" });
+    expect(decadeOf("2027-02-28").index).toBe(1);
+    expect(decadeOf("2028-02-29").index).toBe(1);
+    expect(decadeOf("2027-04-30").index).toBe(1);
+    expect(decadeOf("2027-01-31").index).toBe(1);
+  });
+  it("跨生效月：12 月 25 日的后两段是 2027 年 1 月上半月、下半月", () => {
+    expect(upcomingDecades("2026-12-25").map((d) => `${d.from}:${d.to}`)).toEqual([
+      "2026-12-21:2026-12-31",
+      "2027-01-01:2027-01-15",
+      "2027-01-16:2027-01-31",
+    ]);
+  });
+  it("2027 年 15 日与 16 日的销售分别计入上下半月，月利润仍是两段之和", () => {
+    const sales = [
+      sale("d15", "2027-01-15", 1000, 100, "demo"),
+      sale("d16", "2027-01-16", 2000, 200, "demo"),
+      sale("d31", "2027-01-31", 3000, 300, "demo"),
+    ];
+    const month = settleMonth("2027-01", "2027-01-31", sales, [], PEOPLE, false);
+    expect(month.decades).toHaveLength(2);
+    expect(month.decades[0].revenue).toBe(yuan(1000));
+    expect(month.decades[1].revenue).toBe(yuan(5000));
+    expect(month.posted.profit).toBe(yuan(900 + 1800 + 2700));
+    expect(month.posted.profit).toBe(month.decades[0].profit + month.decades[1].profit);
+    expect(month.decades[0].owner.share).toBe(0.6);
   });
 });

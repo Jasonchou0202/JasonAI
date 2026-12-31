@@ -419,7 +419,7 @@
   .dash-page > .trend-panel .panel-heading {
     padding-top: 24px;
   }
-  /* 报销开时：三段应得插在首屏和走势图之间，不挤占原 grid-row: 2 */
+  /* 报销开时：半月应得插在首屏和走势图之间，不挤占原 grid-row: 2 */
   .dash-page:has(.exp-shares) > .exp-shares {
     grid-column: 1 / -1;
     grid-row: 2;

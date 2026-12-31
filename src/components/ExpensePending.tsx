@@ -106,7 +106,7 @@ export function ExpensePending({
         ))}
       </div>
       {items.length > 0 && (
-        <p className="exp-foot-note">确认后才会记入对应十天段的报销成本，并参与六四分账。</p>
+        <p className="exp-foot-note">确认后才会记入对应结算段的报销成本，并参与六四分账。</p>
       )}
     </div>
   );

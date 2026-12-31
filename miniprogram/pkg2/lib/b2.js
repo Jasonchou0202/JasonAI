@@ -321,6 +321,26 @@ var OWNER_LABEL = "章鱼哥";
 var PARTNER_LABEL = "周诗懿";
 var EXPENSE_START_DATE = "2026-11-14";
 var PROFIT_SHARE_START_DATE = "2026-11-21";
+var HALF_MONTH_START_MONTH = "2027-01";
+function usesHalfMonth(month) {
+  return month >= HALF_MONTH_START_MONTH;
+}
+function periodUnit(month) {
+  return usesHalfMonth(month) ? "半月" : "十天";
+}
+function settlementBookTitle(month) {
+  return `${periodUnit(month)}合账`;
+}
+function currentWageTitle(month) {
+  return `当前${periodUnit(month)}应得工资`;
+}
+function monthWageSumText(month) {
+  return `${Number(month.slice(5))} 月各${periodUnit(month)}应得工资之和`;
+}
+function yearWageSumText(yearFrom, currentMonth) {
+  const unit = currentMonth >= HALF_MONTH_START_MONTH ? "阶段" : "十天";
+  return `${yearFrom.slice(0, 4)} 年 ${Number(yearFrom.slice(5))} 月起各${unit}应得工资之和`;
+}
 function formatCnDate(date, withYear = false) {
   const y = Number(date.slice(0, 4));
   const m = Number(date.slice(5, 7));
@@ -331,6 +351,10 @@ var PROFIT_SHARE_HINT = `${formatCnDate(PROFIT_SHARE_START_DATE)}起开始分成
 var PROFIT_SHARE_BEFORE_HINT = `${formatCnDate(PROFIT_SHARE_START_DATE)}前不分成，利润全归${OWNER_LABEL}，${PARTNER_LABEL}为 0`;
 var PROFIT_SHARE_BEFORE_REFUND_HINT = `${formatCnDate(PROFIT_SHARE_START_DATE)}前不分成，${PARTNER_LABEL}分成为 0；${formatCnDate(EXPENSE_START_DATE)}起${PARTNER_LABEL}垫付的报销照退给她`;
 var EXPENSE_START_TOO_EARLY = `报销从 ${formatCnDate(EXPENSE_START_DATE, true)}起记，不能录入更早的日期`;
+function decadeSplitTitle(row) {
+  if (row.owner.share < 0) return `分账 · ${formatCnDate(PROFIT_SHARE_START_DATE)}前后分开计算`;
+  return row.sharesOpen ? "六四分账" : `分账 · ${formatCnDate(PROFIT_SHARE_START_DATE)}前不分成`;
+}
 function shiftMonth(month, n) {
   const [y, m] = month.split("-").map(Number);
   const d = new Date(Date.UTC(y, m - 1 + n, 1));
@@ -840,7 +864,7 @@ function decadeView(row) {
       { k: "报销成本", v: n(row.expense), sub: "" },
       { k: "总成本", v: n(row.totalCost), sub: "" }
     ],
-    splitTitle: row.sharesOpen ? "六四分账" : `分账 · ${SPLIT_FROM}前不分成`,
+    splitTitle: decadeSplitTitle(row),
     ownerLine: `${row.owner.name} ${shareLabel(row.owner.share)}`,
     ownerAmount: n(row.owner.amount),
     partnerLine: `${row.partner.name} ${shareLabel(row.partner.share)}`,
@@ -867,7 +891,8 @@ function expensesView(data, admin, month) {
   const pending = data.details.filter((d) => d.status === "pending_confirm");
   return {
     title: monthLabel(month),
-    lead: `十天合账。${SPLIT_FROM}起按${data.people.owner.name} 60%、${data.people.partner.name} 40% 分；之前${data.people.partner.name}为 0。`,
+    heading: settlementBookTitle(month),
+    lead: `${settlementBookTitle(month)}。${SPLIT_FROM}起按${data.people.owner.name} 60%、${data.people.partner.name} 40% 分；之前${data.people.partner.name}为 0。`,
     decades: data.decades.map((d) => decadeView(d)),
     detailLead: `已审批 ${booked.length} 笔，合计 ${yuan(booked.reduce((n, r) => n + r.amount, 0))}（计入应得工资）。${pending.length ? `待确认 ${pending.length} 笔尚未审批，不计入合账和工资。` : ""}${admin && booked.length ? "点报销状态可改：未报销 / 已报销。" : ""}`,
     pendingCount: admin ? pending.length : 0,
@@ -1146,8 +1171,7 @@ function matrixView(t) {
   return GRID.map((q) => ({ q, label: QUADRANT_INFO[q].label, color: QUADRANT_INFO[q].color, on: t[q].count > 0, count: `${t[q].count} 笔`, revenue: `销售额 ${yuan(t[q].revenue)}`, profit: `纯利 ${yuan(t[q].profit)}` }));
 }
 function decadeShareTitle(row) {
-  const m = Number(row.decade.from.slice(5, 7));
-  return row.decade.index === 0 ? `${m}月 1–10 日` : row.decade.index === 1 ? `${m}月 11–20 日` : `${m}月 21–月末`;
+  return row.decade.label;
 }
 function decadeSharesView(items) {
   return items.map((row) => {
@@ -1162,7 +1186,7 @@ function decadeSharesView(items) {
       partnerLine: `${row.partner.name} ${shareLabel(row.partner.share)}`,
       partner: upcoming ? "—" : yuan(row.partner.amount),
       advance: !row.sharesOpen && !upcoming && row.partner.advance > 0 ? { line: `另退${row.partner.name}垫付的报销`, v: yuan(row.partner.advance) } : null,
-      wait: row.sharesOpen ? "" : `${formatCnDate(PROFIT_SHARE_START_DATE)}前不分成`
+      wait: row.owner.share < 0 ? `${formatCnDate(PROFIT_SHARE_START_DATE)}前后分开计算` : row.sharesOpen ? "" : `${formatCnDate(PROFIT_SHARE_START_DATE)}前不分成`
     };
   });
 }
@@ -1191,13 +1215,13 @@ function wageBoardView(b) {
     decadeChip: `本阶段 ${range} 利润 ${signedYuan(b.decadeProfit)}`,
     highlights: people.map((p) => ({ uid: p.uid, label: `${p.name} · 本阶段应得工资`, v: signedYuan(p.wage) })),
     title: `本阶段工资结算 · ${b.decade.label}`,
-    sub: `${b.owner.name} ${Math.round(b.owner.share * 100)}% · ${b.partner.name} ${Math.round(b.partner.share * 100)}% · 报销只算管理员审批通过的`,
+    sub: `${b.owner.share < 0 ? `${formatCnDate(PROFIT_SHARE_START_DATE)}前后分开计算` : `${b.owner.name} ${shareLabel(b.owner.share)} · ${b.partner.name} ${shareLabel(b.partner.share)}`} · 报销只算管理员审批通过的`,
     cards: [
-      card("wage", "当前十天应得工资", `${range} · 利润四六分成 + 本人已审批报销`, (p) => ({ v: signedYuan(p.wage) })),
+      card("wage", currentWageTitle(b.decade.month), `${range} · 利润四六分成 + 本人已审批报销`, (p) => ({ v: signedYuan(p.wage) })),
       card("balance", "每人结余", `${range} · 本人收款 − 本人进货成本`, (p) => ({ v: signedYuan(p.balance) })),
       card("due", "本阶段需补发款", "应得工资 − 结余；负数＝需退回", (p) => wageDueText(p.due)),
-      card("month", "本月累计所得工资", `${Number(b.decade.month.slice(5))} 月各十天应得工资之和`, (p) => ({ v: signedYuan(p.month) })),
-      card("year", "本年度累计所得工资", `${b.yearFrom.slice(0, 4)} 年 ${Number(b.yearFrom.slice(5))} 月起各十天应得工资之和`, (p) => ({ v: signedYuan(p.year) }))
+      card("month", "本月累计所得工资", monthWageSumText(b.decade.month), (p) => ({ v: signedYuan(p.month) })),
+      card("year", "本年度累计所得工资", yearWageSumText(b.yearFrom, b.decade.month), (p) => ({ v: signedYuan(p.year) }))
     ]
   };
 }

@@ -308,4 +308,53 @@ describe("小程序视图（b2）与网页同一套数", () => {
     expect("posted" in admin).toBe(false);
     expect("compare" in admin).toBe(false);
   });
+  it("2026 年 11 月文案仍是十天；2027 年 1 月改成半月，年度累计称各阶段", async () => {
+    const b2 = await import("../src/miniapp-b2/index");
+    const oldView = b2.wageBoardView(wageBoard("2026-11-30", [], [], PEOPLE, true))!;
+    expect(oldView.cards[0].title).toBe("当前十天应得工资");
+    expect(oldView.cards[3].desc).toBe("11 月各十天应得工资之和");
+    expect(oldView.cards[4].desc).toContain("各十天");
+    const next = b2.wageBoardView(wageBoard("2027-01-20", [sale("2027-01-18", 1000, 0, OWNER)], [], PEOPLE, true))!;
+    expect(next.cards[0].title).toBe("当前半月应得工资");
+    expect(next.cards[3].desc).toBe("1 月各半月应得工资之和");
+    expect(next.cards[4].desc).toBe("2027 年 1 月起各阶段应得工资之和");
+    expect(next.decadeChip).toContain("1/16–31");
+    const nov = b2.expensesView({
+      month: "2026-11", decades: [], posted: {} as never, pendingCount: 0, compare: [], today: "2026-11-30",
+      people: { owner: { uid: OWNER, name: "章鱼哥" }, partner: { uid: ZHOU, name: "周诗懿" } },
+      details: [],
+    }, true, "2026-11");
+    const jan = b2.expensesView({
+      month: "2027-01", decades: [], posted: {} as never, pendingCount: 0, compare: [], today: "2027-01-20",
+      people: { owner: { uid: OWNER, name: "章鱼哥" }, partner: { uid: ZHOU, name: "周诗懿" } },
+      details: [],
+    }, true, "2027-01");
+    expect(nov.heading).toBe("十天合账");
+    expect(nov.lead.startsWith("十天合账")).toBe(true);
+    expect(jan.heading).toBe("半月合账");
+    expect(jan.lead.startsWith("半月合账")).toBe(true);
+  });
+});
+
+describe("2027 年起工资卡按半月", () => {
+  it("15 日仍是上半月，16 日进入下半月；未到的下半月不计入本月", () => {
+    const sales = [sale("2027-01-15", 1000, 0, OWNER), sale("2027-01-16", 2000, 0, OWNER), sale("2027-01-31", 3000, 0, OWNER)];
+    const mid = wageBoard("2027-01-15", sales, [], PEOPLE, true);
+    expect(mid.decade).toMatchObject({ from: "2027-01-01", to: "2027-01-15", label: "1月 1–15 日" });
+    expect(mid.owner.wage).toBe(yuan(600));
+    expect(mid.owner.month).toBe(yuan(600));
+    const later = wageBoard("2027-01-31", sales, [], PEOPLE, true);
+    expect(later.decade).toMatchObject({ from: "2027-01-16", to: "2027-01-31" });
+    expect(later.monthProfit).toBe(yuan(6000));
+    expect(later.owner.month).toBe(yuan(3600));
+    expect(later.partner.month).toBe(yuan(2400));
+  });
+
+  it("半月月末：2027-02-28、2028-02-29、2027-04-30、2027-01-31", () => {
+    expect(wageBoard("2027-02-28", [], [], PEOPLE, true).decade.to).toBe("2027-02-28");
+    expect(wageBoard("2028-02-29", [], [], PEOPLE, true).decade.to).toBe("2028-02-29");
+    expect(wageBoard("2027-04-30", [], [], PEOPLE, true).decade.to).toBe("2027-04-30");
+    expect(wageBoard("2027-01-31", [], [], PEOPLE, true).decade.to).toBe("2027-01-31");
+    expect(wageBoard("2026-12-31", [], [], PEOPLE, true).decade).toMatchObject({ from: "2026-12-21", to: "2026-12-31" });
+  });
 });

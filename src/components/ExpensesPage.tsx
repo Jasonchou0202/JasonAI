@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import type { Api } from "../domain/model";
 import type { DecadeSettlement, MonthCompare, Expense, MonthSettlement } from "../domain/expenses";
-import { EXPENSE_STATUS_LABEL, PROFIT_SHARE_START_DATE, formatCnDate, receiptSummary, shareLabel, shiftMonth } from "../domain/expenses";
+import { EXPENSE_STATUS_LABEL, PROFIT_SHARE_START_DATE, decadeSplitTitle, formatCnDate, receiptSummary, settlementBookTitle, shareLabel, shiftMonth, usesHalfMonth } from "../domain/expenses";
 import { ReceiptLinks } from "./ReceiptLinks";
 import { RenewButton } from "./ExpenseRenew";
 import type { ExpenseRenew } from "../domain/renew";
@@ -74,7 +74,7 @@ function DecadeCard({ row }: { row: DecadeSettlement }) {
       </div>
       <hr className="exp-hr" />
       <div className="exp-kv">
-        <div className="exp-row"><span>{row.sharesOpen ? "六四分账" : `分账 · ${SPLIT_FROM}前不分成`}</span><span /></div>
+        <div className="exp-row"><span>{decadeSplitTitle(row)}</span><span /></div>
         <div className="exp-row"><span>{row.owner.name} {shareLabel(row.owner.share)}</span><b>{share(row.owner.amount)}</b></div>
         <div className="exp-row"><span>{row.partner.name} {shareLabel(row.partner.share)}</span><b>{share(row.partner.amount)}</b></div>
       </div>
@@ -305,9 +305,9 @@ export function ExpensesPage({
         <div>
           <h1>报销记账</h1>
           <p className="exp-lead-full">
-            十天合账与报销明细都在这里。实际利润 = 销售收入（来自销售记录，不必在此重复记）− 进货成本 − 报销成本。{SPLIT_FROM}起分账按{data.people.owner.name} 60%、{data.people.partner.name} 40%；之前的利润全归{data.people.owner.name}，{data.people.partner.name}为 0。示例按销售收入记在{data.people.owner.name}处结算。
+            {settlementBookTitle(month)}与报销明细都在这里。实际利润 = 销售收入（来自销售记录，不必在此重复记）− 进货成本 − 报销成本。{SPLIT_FROM}起分账按{data.people.owner.name} 60%、{data.people.partner.name} 40%；之前的利润全归{data.people.owner.name}，{data.people.partner.name}为 0。示例按销售收入记在{data.people.owner.name}处结算。
           </p>
-          <p className="exp-lead-short">十天合账。{SPLIT_FROM}起按{data.people.owner.name} 60%、{data.people.partner.name} 40% 分；之前{data.people.partner.name}为 0。</p>
+          <p className="exp-lead-short">{settlementBookTitle(month)}。{SPLIT_FROM}起按{data.people.owner.name} 60%、{data.people.partner.name} 40% 分；之前{data.people.partner.name}为 0。</p>
         </div>
         <div className="exp-heading-actions">
           <div className="exp-month-nav" aria-label="切换月份">
@@ -325,7 +325,7 @@ export function ExpensesPage({
           </button>
         </div>
       </div>
-      <section className="exp-overview" aria-label="本月三段全貌">
+      <section className="exp-overview" aria-label={usesHalfMonth(month) ? "本月两段全貌" : "本月三段全貌"}>
         {data.decades.map((row) => {
           const upcoming = row.phase === "upcoming";
           const hideShares = upcoming;
@@ -345,7 +345,7 @@ export function ExpensesPage({
         })}
       </section>
       <p className="exp-details-jump">下滑查看各段明细与报销清单</p>
-      <div className="exp-decades">
+      <div className={`exp-decades${usesHalfMonth(month) ? " halves" : ""}`}>
         {data.decades.map((row) => (
           <DecadeCard key={row.decade.from} row={row} />
         ))}
